@@ -147,7 +147,7 @@ function updateStar() {
   const on = web && loadBookmarks().some((b) => b.url === url);
   $('star').hidden = !web;
   $('star').classList.toggle('on', on);
-  $('star').title = on ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
+  $('star').title = onyxKeys(on ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)');
 }
 
 function createTab(id) {
@@ -309,7 +309,7 @@ function renderBookmarks() {
   box.replaceChildren();
   const list = loadBookmarks();
   if (!list.length) {
-    box.innerHTML = `<span class="hint">${onyxIcon('star', 13)}Bookmark pages with the star or Ctrl+D, and they show up here.</span>`;
+    box.innerHTML = `<span class="hint">${onyxIcon('star', 13)}${onyxKeys('Bookmark pages with the star or Ctrl+D, and they show up here.')}</span>`;
     return;
   }
   for (const b of list) {

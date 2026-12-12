@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Onyx for Windows (from Linux, with cargo-xwin) and makes:
 #   dist/Onyx-<version>.zip        Install-Onyx.cmd + install.ps1 + app/ (Onyx.exe, onyx.dll, CEF runtime, ui/)
-#   dist/Onyx-Setup-<version>.exe  one-file installer: app/ zipped inside installer/
+#   dist/Onyx-Setup-<version>.exe  one-file installer with an animated setup window: app/ zipped inside installer/
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/usr/lib/llvm-19/bin:$PATH
@@ -29,7 +29,7 @@ cp -r ui "$OUT/app/ui"
 cp setup/Install-Onyx.cmd setup/install.ps1 "$OUT/"
 (cd dist && zip -qr9 "Onyx-$VERSION.zip" "Onyx-$VERSION")
 
-# One-file installer: installer/ embeds app/ as payload.zip and runs setup/install.ps1.
+# One-file installer: installer/ embeds app/ as payload.zip and unpacks it itself (installer/src/install.rs).
 rm -f installer/payload.zip
 (cd "$OUT/app" && zip -qr9 ../../../installer/payload.zip .)
 (cd installer && cargo xwin build --release --target x86_64-pc-windows-msvc)

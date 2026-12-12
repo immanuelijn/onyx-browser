@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.5.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
 </p>
 
 <br>
@@ -49,12 +50,32 @@
 
 ## Install
 
-1. Download **[Onyx-Setup-0.5.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.5.0.exe)** (190 MB) and run it.
+<p align="center">
+  <img src=".github/assets/setup.png" alt="Onyx Setup: an animated window with the Onyx logo in focus brackets and an Install button" width="100%">
+</p>
+
+### Windows
+
+1. Download **[Onyx-Setup-0.6.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.0.exe)** (190 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
+3. Click **Install Onyx**, then **Open Onyx**.
 
 Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates Onyx and keeps your logins.
 
+Setup uses Windows' built-in WebView2 for its window. On the rare PC without it, setup installs Onyx without a window and opens it.
+
 **Coming from TP?** Setup removes the old TP app and shortcut. On first start, Onyx moves your TP profile (logins, cookies, wallpaper) to `%LOCALAPPDATA%\Onyx`.
+
+### Mac
+
+Onyx runs on Macs with macOS 11 or newer, Apple silicon or Intel. The Mac version isn't in `download/` yet; build it once:
+
+- **On GitHub (no setup needed):** open the repo's **Actions** tab → **Build Onyx for Mac** → **Run workflow**, pick your Mac type, and download **Onyx-Setup-mac** from the finished run's Artifacts. The build downloads CEF (about 400 MB), so give it a while.
+- **On the Mac itself:** install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
+
+Open the zip and run **Onyx Setup**. Onyx isn't signed by a registered Apple developer, so the first time macOS refuses to open it: on macOS 15 and newer, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click Onyx Setup and choose **Open**. Setup puts Onyx in your Applications folder, and Onyx itself then opens normally.
+
+On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back and forward are ⌘[ and ⌘], and the window has the usual red, yellow and green buttons. Profile: `~/Library/Application Support/Onyx`.
 
 ## What Onyx does
 
@@ -141,6 +162,7 @@ src/
   browser.rs    window layout, tabs, session, commands from Onyx's pages
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
   menus.rs      main, tab, Shields, bookmark and right-click menus
+  mac.rs        macOS: the app object CEF needs, and the menu bar
   renderer.rs   scripts that run before page scripts (GPC, YouTube, sound)
   audio.js      reports when a page plays sound, for the tab speaker
   shields.rs    blocking, link cleaning, per-site settings, lookalike detection
@@ -150,10 +172,12 @@ ui/             Onyx's own pages: toolbar, sidebar, menu, new tab,
                 history/bookmarks/downloads, settings, warning, icons.js,
                 wallpapers, filter lists
 tools/          update-lists.py: refreshes the bundled filter lists
-setup/          install.ps1 and Install-Onyx.cmd
-installer/      Onyx-Setup.exe: one file with Onyx inside
+setup/          install.ps1 and Install-Onyx.cmd (for the zip download)
+installer/      Onyx Setup: one file with Onyx inside and an animated window
+                (ui.html in WebView2 / WebKit; install.rs does the work)
 download/       Onyx-Setup.exe (stored with Git LFS)
-package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe
+package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe (from Linux)
+build-mac.sh    builds Onyx.app and Onyx Setup for macOS (on a Mac)
 ```
 
 ### Build from source

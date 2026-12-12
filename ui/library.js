@@ -139,7 +139,7 @@ function render() {
   }
   if (!shown) {
     if (!card) newCard();
-    const words = { history: 'Pages you visit show up here.', bookmarks: 'Press Ctrl+D or the star in the address bar to bookmark a page.', downloads: 'Files you download in this session show up here.' };
+    const words = { history: 'Pages you visit show up here.', bookmarks: onyxKeys('Press Ctrl+D or the star in the address bar to bookmark a page.'), downloads: 'Files you download in this session show up here.' };
     card.append(el('div', 'empty', filter ? 'Nothing matches your search.' : words[view]));
   }
 }

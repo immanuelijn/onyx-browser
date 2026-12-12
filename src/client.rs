@@ -12,10 +12,13 @@ pub enum Kind {
     Content,
 }
 
+// The native key event as cef-rs passes it to on_pre_key_event.
 #[cfg(target_os = "windows")]
-type OsEvent = sys::MSG;
-#[cfg(not(target_os = "windows"))]
-type OsEvent = sys::XEvent;
+type OsEvent<'a> = Option<&'a mut sys::MSG>;
+#[cfg(target_os = "linux")]
+type OsEvent<'a> = Option<&'a mut sys::XEvent>;
+#[cfg(target_os = "macos")]
+type OsEvent<'a> = *mut u8;
 
 // Page context menu items (MENU_ID_USER_FIRST and up).
 const MENU_INSPECT: i32 = 26500;
@@ -29,6 +32,7 @@ const MENU_COPY_LINK: i32 = 26505;
 const SHIFT: u32 = 1 << 1;
 const CTRL: u32 = 1 << 2;
 const ALT: u32 = 1 << 3;
+const COMMAND: u32 = 1 << 7; // macOS Cmd
 
 /// Runs `f` on the UI thread later; used where CEF forbids re-entrant navigation.
 pub fn ui_task(f: impl FnOnce() + Send + 'static) {
@@ -318,14 +322,14 @@ wrap_keyboard_handler! {
             &self,
             _browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
-            _os_event: Option<&mut OsEvent>,
+            _os_event: OsEvent<'_>,
             _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             let Some(event) = event else { return 0 };
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            let Some(command) = shortcut(event.modifiers & (SHIFT | CTRL | ALT), event.windows_key_code) else { return 0 };
+            let Some(command) = shortcut(modifiers(event.modifiers, event.windows_key_code), event.windows_key_code) else { return 0 };
             if command == "exit-fullscreen" && !browser::with(|s| s.fullscreen) {
                 return 0; // Esc belongs to the page
             }
@@ -354,8 +358,37 @@ wrap_keyboard_handler! {
     }
 }
 
+/// The modifiers Onyx's shortcuts look at. On macOS Cmd plays Ctrl's part (Cmd+T, Cmd+W...),
+/// and Ctrl only counts for Ctrl+Tab.
+fn modifiers(flags: u32, key: i32) -> u32 {
+    if cfg!(target_os = "macos") {
+        let ctrl = flags & COMMAND != 0 || (flags & CTRL != 0 && key == 0x09);
+        flags & (SHIFT | ALT) | if ctrl { CTRL } else { 0 }
+    } else {
+        flags & (SHIFT | CTRL | ALT)
+    }
+}
+
 /// Onyx's keyboard shortcuts (Windows virtual-key codes), as commands.
 fn shortcut(mods: u32, key: i32) -> Option<String> {
+    if cfg!(target_os = "macos") {
+        let mac = match (mods, key) {
+            (CTRL, 0xDB) => Some("back"),                         // Cmd+[
+            (CTRL, 0xDD) => Some("forward"),                      // Cmd+]
+            (m, 0x25) if m == CTRL | ALT => Some("prev-tab"),     // Cmd+Option+Left
+            (m, 0x27) if m == CTRL | ALT => Some("next-tab"),     // Cmd+Option+Right
+            (CTRL, 0xBC) => Some("open settings"),                // Cmd+,
+            (CTRL, 0x59) => Some("open history"),                 // Cmd+Y
+            (CTRL, 0x4D) => Some("min"),                          // Cmd+M
+            (m, 0x49) if m == CTRL | ALT => Some("devtools"),     // Cmd+Option+I
+            // Cmd+H hides Onyx (menu bar); Option+arrows move by word in text fields.
+            (CTRL, 0x48) | (ALT, _) => return None,
+            _ => None,
+        };
+        if let Some(command) = mac {
+            return Some(command.into());
+        }
+    }
     let command = match (mods, key) {
         (CTRL, 0x54) => "new",                                   // Ctrl+T
         (m, 0x4E) if m == CTRL | SHIFT => "private",             // Ctrl+Shift+N

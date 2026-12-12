@@ -78,7 +78,7 @@
             if (item.checked !== null) el.setAttribute('aria-checked', item.checked);
             el.innerHTML = `${onyxIcon(item.icon)}<span class="label"></span><span class="key"></span>${item.checked ? `<span class="tick">${onyxIcon('check')}</span>` : ''}`;
             el.querySelector('.label').textContent = item.label;
-            el.querySelector('.key').textContent = item.key || '';
+            el.querySelector('.key').textContent = onyxKeys(item.key || '');
             if (item.enabled) {
               el.onmouseenter = () => select(pos);
               el.onclick = () => run(item.index);

@@ -7,6 +7,8 @@ mod menus;
 mod renderer;
 pub mod shields;
 mod store;
+#[cfg(target_os = "macos")]
+pub mod mac;
 
 /// Windows sandbox entry: CEF's bootstrap (shipped as Onyx.exe) loads onyx.dll and calls this.
 #[cfg(all(target_os = "windows", feature = "sandbox"))]

@@ -60,9 +60,30 @@ function onyxIcon(name, size = 16) {
   return `<svg class="ico" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ONYX_ICONS[name] || ''}</svg>`;
 }
 
+/** On a Mac, Onyx uses Cmd where Windows uses Ctrl; <html class="mac"> lets pages style for it. */
+const ONYX_MAC = /Mac/.test(navigator.platform);
+if (ONYX_MAC) document.documentElement.classList.add('mac');
+
+// Mac spellings of Onyx's shortcuts (see shortcut() in client.rs); the ones that don't exist on a Mac go away.
+const MAC_KEYS = [
+  [/Alt\+←/g, '⌘['], [/Alt\+→/g, '⌘]'], [/Ctrl\+H\b/g, '⌘Y'],
+  [/Ctrl\+(Shift\+)?Tab/g, (_, s) => `⌃${s ? '⇧' : ''}Tab`],
+  [/ ?\(?\b(Ctrl\+M|Alt\+D|Alt\+Home)\b\)?/g, ''],
+  [/Ctrl\+/g, '⌘'], [/Shift\+/g, '⇧'], [/Alt\+/g, '⌥'],
+];
+
+/** Shortcut text as this computer's keyboard spells it ("Ctrl+T" → "⌘T" on a Mac). */
+function onyxKeys(text) {
+  if (!ONYX_MAC || !text) return text;
+  for (const [re, to] of MAC_KEYS) text = text.replace(re, to);
+  return text;
+}
+console.assert(!ONYX_MAC || (onyxKeys('New tab (Ctrl+T)') === 'New tab (⌘T)' && onyxKeys('Back (Alt+←)') === 'Back (⌘[)' && onyxKeys('Mute (Ctrl+M)') === 'Mute'), 'onyxKeys');
+
 /** Replaces every <i data-icon="name"> in the page with its icon. */
 function fillIcons(root = document) {
   for (const el of root.querySelectorAll('i[data-icon]')) {
     el.outerHTML = onyxIcon(el.dataset.icon, Number(el.dataset.size) || 16);
   }
+  if (ONYX_MAC) for (const el of root.querySelectorAll('[title]')) el.title = onyxKeys(el.title);
 }

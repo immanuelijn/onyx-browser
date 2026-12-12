@@ -55,7 +55,7 @@ for (const [name, color] of ACCENTS) {
 for (const [action, ...keys] of KEYS) {
   const name = el('div', '', action);
   const combo = el('div');
-  for (const k of keys) combo.append(el('kbd', '', k));
+  for (const k of keys.map(onyxKeys).filter(Boolean)) combo.append(el('kbd', '', k));
   $('keyList').append(name, combo);
 }
 

@@ -1,0 +1,25 @@
+# Builds Onyx for macOS on GitHub's Macs. Runs only when started by hand:
+# Actions tab → "Build Onyx for Mac" → Run workflow. Download the result from the run's Artifacts.
+name: Build Onyx for Mac
+on:
+  workflow_dispatch:
+    inputs:
+      chip:
+        description: "Mac type: arm64 = Apple silicon (M1 and newer), x86_64 = Intel"
+        type: choice
+        options: [arm64, x86_64]
+        default: arm64
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build-mac.sh ${{ inputs.chip }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Onyx-Setup-mac-${{ inputs.chip }}
+          path: dist/Onyx-Setup-*-mac-*.zip
+          compression-level: 0

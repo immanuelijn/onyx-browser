@@ -907,7 +907,9 @@ fn open_page(page: &str) {
 fn show_in_folder(path: &str) {
     #[cfg(target_os = "windows")]
     let result = std::process::Command::new("explorer").arg("/select,").arg(path).spawn();
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(target_os = "linux")]
     let result = std::process::Command::new("xdg-open")
         .arg(std::path::Path::new(path).parent().unwrap_or(std::path::Path::new("/")))
         .spawn();

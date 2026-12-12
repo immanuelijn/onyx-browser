@@ -49,8 +49,13 @@ fn migrate_old_profile() {
     }
 }
 
-/// Logins, cookies, cache: %LOCALAPPDATA%\Onyx\profile on Windows.
+/// Logins, cookies, cache: %LOCALAPPDATA%\Onyx\profile on Windows,
+/// ~/Library/Application Support/Onyx/profile on macOS.
 pub fn profile_dir() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join("Library/Application Support/Onyx/profile");
+    }
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
@@ -58,11 +63,13 @@ pub fn profile_dir() -> PathBuf {
     base.join("Onyx").join("profile")
 }
 
-/// Onyx's own pages (toolbar, new tab, settings...) and filter lists, shipped next to Onyx.exe.
+/// Onyx's own pages (toolbar, new tab, settings...) and filter lists, shipped next to Onyx.exe
+/// (in Onyx.app/Contents/Resources on macOS).
 pub fn ui_dir() -> PathBuf {
+    let next_to_exe = if cfg!(target_os = "macos") { "../Resources/ui" } else { "ui" };
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join("ui")))
+        .and_then(|exe| exe.parent().map(|p| p.join(next_to_exe)))
         .unwrap_or_else(|| PathBuf::from("ui"))
 }
 
