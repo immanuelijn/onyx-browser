@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.1.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.7.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
@@ -57,7 +57,7 @@
 
 ### Windows
 
-1. Download **[Onyx-Setup-0.6.1.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.1.exe)** (190 MB) and run it.
+1. Download **[Onyx-Setup-0.7.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.7.0.exe)** (190 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -85,6 +85,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 |  |  |
 |---|---|
 | **Ad and tracker blocking** | Blocked before they load, or hidden on the page. [adblock-rust](https://github.com/brave/adblock-rust) with EasyList, EasyPrivacy and uBlock Origin's filters (175,560 rules). |
+| **Not detected** | Sites that check "did my ad script load?" get harmless stand-ins (Google Ads, Tag Manager, Analytics, Amazon, IMA video ads) served from memory, and uBlock Origin's anti-adblock rules run on the sites that need them, with Onyx's own scriptlets. Some sites still detect blocking; those need a site-specific rule. |
 | **YouTube ads** | Onyx removes ad data from YouTube's player responses, hides ad slots and skips any ad that still plays. |
 | **Cookie notices** | uBlock Origin's cookie-notice list hides most "Accept cookies" banners. |
 | **Per-site switch** | Click the shield to turn Shields off for one site. It shows how many items were blocked on the page. |
@@ -110,7 +111,9 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Bookmarks bar** | Your bookmarks with their site icons under the address bar. Hide it from the ⋯ menu or Settings. |
 | **Menus** | Onyx's own main, tab, Shields and bookmark menus with icons and zoom controls. |
 | **Reopen closed tab** | Ctrl+Shift+T brings back the last closed tab. |
-| **Session restore** | Start with the new tab page or with the tabs from last time. |
+| **Session restore** | Your tabs come back next time you open Onyx (switch to a blank new tab page in Settings). |
+| **Close all tabs?** | Closing a window with several tabs asks first, with "Don't ask me again". |
+| **Migrate from another browser** | On first start Onyx finds Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium or Firefox and offers to bring over all their bookmarks and history. No moves nothing. Run it again any time from Settings. Passwords, cookies and extensions are not moved. |
 | **Find in page** | Ctrl+F, with a match counter. F3 / Shift+F3 for next and previous. |
 | **Zoom** | Ctrl+= / Ctrl+- / Ctrl+0. A chip shows the zoom level and resets it. |
 | **Full screen** | F11 hides the toolbar. |
@@ -123,7 +126,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 
 |  |  |
 |---|---|
-| **New tab** | Ten wave wallpapers or your own photo, with dim and blur sliders. Moving waves, a greeting, a 12/24-hour clock with optional seconds, accent colors, and switches for the search box, stats and shortcuts. |
+| **New tab** | Ten wave wallpapers (Graphite by default) or your own photo, with dim and blur sliders. Moving waves, a greeting, a 12/24-hour clock with optional seconds, accent colors, and switches for the search box, stats and shortcuts. |
 | **Speed dial** | Up to 12 sites with their real icons, plus a Suggestions row from sites you visit. Icons are saved from the site's own favicon when you visit it, so the new tab page contacts no website. Clear them in Settings. |
 | **Simple mode** | One switch in Settings → Appearance (or the ⋯ menu) brings back the classic layout: no sidebar or bookmarks bar, a big clock and letter shortcuts. |
 | **History** | `onyx://history`, grouped by day, searchable, with delete and clear all. |

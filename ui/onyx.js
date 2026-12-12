@@ -5,7 +5,7 @@ const onyxSend = (cmd, arg = '') => console.log(`onyx:${cmd} ${arg}`.trim());
 // Preferences live in this profile's local storage (shared by all of Onyx's pages). The toolbar
 // sends them to the browser at start and whenever they change.
 const PREF_DEFAULTS = {
-  search: 'ddg', startup: 'newtab',
+  search: 'ddg', startup: 'restore', confirmClose: true,
   gpc: true, strip: true, youtube: true, off: [],
   accent: '#0a84ff',
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
@@ -31,6 +31,15 @@ for (const key of ['theme', 'background', 'shortcuts']) {
   const old = localStorage.getItem(`tp-${key}`);
   if (old !== null && localStorage.getItem(`onyx-${key}`) === null) localStorage.setItem(`onyx-${key}`, old);
   localStorage.removeItem(`tp-${key}`);
+}
+
+// 0.7.0: reopening your tabs became the default. Profiles from before switch over once.
+if (!localStorage.getItem('onyx-restore-default')) {
+  localStorage.setItem('onyx-restore-default', '1');
+  try {
+    const saved = JSON.parse(localStorage.getItem('onyx-prefs') || 'null');
+    if (saved) localStorage.setItem('onyx-prefs', JSON.stringify({ ...saved, startup: 'restore' }));
+  } catch { /* unreadable prefs fall back to the defaults anyway */ }
 }
 
 function loadPrefs() {

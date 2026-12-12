@@ -40,6 +40,7 @@ for (const [key, engine] of Object.entries(SEARCH_ENGINES)) {
   row.append(text, radio);
   $('engines').append(row);
 }
+$('migrate').onclick = () => onyxSend('migrate-show');
 for (const radio of document.querySelectorAll('input[name=startup]')) radio.onchange = () => setPref('startup', radio.value);
 for (const box of document.querySelectorAll('[data-pref]')) box.onchange = () => { setPref(box.dataset.pref, box.checked); render(); };
 

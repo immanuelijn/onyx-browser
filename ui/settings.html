@@ -36,6 +36,7 @@
     <div class="brand"><img src="icon.png" alt="">Settings</div>
     <a href="#search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Search</a>
     <a href="#startup"><svg viewBox="0 0 16 16"><path d="M8 2v5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>On startup</a>
+    <a href="#import"><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>Migrate</a>
     <a href="#shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></svg>Shields</a>
     <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
     <a href="#sidebar"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>Sidebar</a>
@@ -58,6 +59,14 @@
         <div class="card glass">
           <label class="option"><span>Open the new tab page</span><input type="radio" name="startup" value="newtab"></label>
           <label class="option"><span>Continue where you left off<span class="desc">Reopens the tabs you had open. Private tabs are never reopened.</span></span><input type="radio" name="startup" value="restore"></label>
+          <label class="option"><span>Ask before closing a window with several tabs</span><input type="checkbox" class="switch" data-pref="confirmClose"></label>
+        </div>
+      </section>
+
+      <section id="import">
+        <h2><i data-icon="download"></i>Migrate from another browser</h2>
+        <div class="card glass">
+          <div class="option"><span>Bring over bookmarks and history<span class="desc">From Chrome, Edge, Brave, Opera, Vivaldi, Chromium or Firefox on this computer. Passwords, cookies and extensions can't be moved: Onyx has no password manager or extensions yet, and newer Chrome-based browsers lock their cookies to themselves.</span></span><button class="btn" id="migrate"><i data-icon="download"></i>Migrate…</button></div>
         </div>
       </section>
 

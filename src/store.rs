@@ -105,6 +105,19 @@ pub fn delete_visits(url: &str) {
     save_history_soon();
 }
 
+/// Visits from another browser, merged in time order; the newest MAX_HISTORY are kept.
+pub fn import_history(visits: Vec<Visit>) {
+    with_history(|h| {
+        h.extend(visits);
+        h.sort_by_key(|v| v.time);
+        h.dedup_by(|a, b| a.time == b.time && a.url == b.url);
+        if h.len() > MAX_HISTORY {
+            h.drain(..h.len() - MAX_HISTORY);
+        }
+        save("history.json", h);
+    });
+}
+
 pub fn clear_history() {
     with_history(|h| h.clear());
     save_history_soon();
@@ -183,7 +196,7 @@ pub fn clear_icons() {
     save("icons.json", &HashMap::<String, String>::new());
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

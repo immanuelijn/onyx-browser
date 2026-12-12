@@ -2,7 +2,7 @@
 //! optional side panel and one page view per tab below; menus float above everything.
 //! All functions run on the UI thread.
 
-use crate::{app, client, menus, renderer, shields, store};
+use crate::{app, client, menus, migrate, renderer, shields, store};
 use cef::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -101,6 +101,12 @@ pub struct State {
     /// The open menu ("menu", "tabmenu 3"...), and the last one closed with when.
     menu_open: Option<String>,
     menu_closed: Option<(String, Instant)>,
+    /// Onyx's dialogs (dialog.html): "Close all tabs?" and moving in from another browser.
+    dialog: Option<OverlayController>,
+    dialog_view: Option<BrowserView>,
+    /// Ask before closing a window with several tabs (a preference), and the user's yes.
+    confirm_close: bool,
+    close_confirmed: bool,
     /// Window-dragging regions reported by the toolbar and sidebar pages, by browser id.
     drag: Vec<(i32, Vec<(Rect, i32)>)>,
 }
@@ -249,7 +255,9 @@ fn chrome_view(page: &str, background: u32) -> Option<BrowserView> {
 
 pub fn open_window() {
     let (toolbar, sidebar, menu) = (chrome_view("toolbar.html", 0xFF000000), chrome_view("sidebar.html", 0xFF050506), chrome_view("menu.html", 0xFF1E1E22));
+    let dialog = chrome_view("dialog.html", 0xFF1E1E22);
     with(|s| {
+        s.dialog_view = dialog;
         s.toolbar = toolbar;
         s.sidebar = sidebar;
         s.menu_view = menu;
@@ -281,7 +289,7 @@ pub fn build_window(window: &Window) {
     else {
         return;
     };
-    let (toolbar, sidebar, menu_view) = with(|s| (s.toolbar.clone(), s.sidebar.clone(), s.menu_view.clone()));
+    let (toolbar, sidebar, menu_view, dialog_view) = with(|s| (s.toolbar.clone(), s.sidebar.clone(), s.menu_view.clone(), s.dialog_view.clone()));
     let fill = |panel: &Panel, view: Option<&BrowserView>| {
         panel.set_to_fill_layout();
         if let Some(view) = view {
@@ -312,6 +320,10 @@ pub fn build_window(window: &Window) {
     if let Some(menu) = &menu {
         menu.set_visible(0);
     }
+    let dialog = dialog_view.and_then(|v| window.add_overlay_view(Some(&mut View::from(&v)), DockingMode::CUSTOM, 1));
+    if let Some(dialog) = &dialog {
+        dialog.set_visible(0);
+    }
 
     with(|s| {
         s.window = Some(window.clone());
@@ -320,6 +332,7 @@ pub fn build_window(window: &Window) {
         s.sidebar_panel = Some(sidebar_panel);
         s.side_panel = Some(side_panel);
         s.menu = menu;
+        s.dialog = dialog;
     });
     window.show();
 }
@@ -387,6 +400,90 @@ pub fn point_in_window(browser: &Browser, x: i32, y: i32) -> Option<Point> {
     })?;
     let mut point = Point { x, y };
     (view.convert_point_to_window(Some(&mut point)) != 0).then_some(point)
+}
+
+// ---------- Dialogs (drawn by dialog.html) ----------
+
+fn dialog_js(code: &str) {
+    let frame = with(|s| s.dialog_view.clone()).and_then(|t| t.browser()).and_then(|b| b.main_frame());
+    if let Some(frame) = frame {
+        frame.execute_java_script(Some(&CefString::from(code)), Some(&CefString::from("")), 0);
+    }
+}
+
+/// Shows a dialog card of `width` x `height`, centered in the window, drawn by `code` in dialog.html.
+// shortcut: the card doesn't follow window resizes while open; reposition in on_window_bounds_changed if that bothers anyone.
+fn show_dialog(width: i32, height: i32, code: &str) {
+    let (Some(window), Some(dialog), Some(view)) = with(|s| (s.window.clone(), s.dialog.clone(), s.dialog_view.clone())) else { return };
+    hide_menu();
+    let area = window.bounds();
+    let (width, height) = (width.min(area.width - 16), height.min(area.height - 16));
+    dialog_js(code);
+    dialog.set_bounds(Some(&Rect { x: (area.width - width) / 2, y: ((area.height - height) / 2 - 40).max(8), width, height }));
+    dialog.set_visible(1);
+    view.request_focus();
+}
+
+fn hide_dialog() {
+    if let Some(dialog) = with(|s| s.dialog.clone()) {
+        dialog.set_visible(0);
+    }
+    dialog_js("onyxDialog.hide()");
+    if let Some(view) = with(|s| s.tabs.iter().find(|t| t.id == s.active).map(|t| t.view.clone())) {
+        view.request_focus();
+    }
+}
+
+/// Called before the window closes: with several tabs open, asks first ("Close all tabs?").
+/// True if the window may close now.
+pub fn confirm_close() -> bool {
+    let (ask, count) = with(|s| (s.confirm_close && !s.close_confirmed && !s.closing, s.tabs.len()));
+    if !ask || count < 2 {
+        return true;
+    }
+    show_dialog(440, 200, &format!("onyxDialog.closeAll({count})"));
+    false
+}
+
+/// Offers to bring bookmarks and history over from the other browsers on this computer: once
+/// on first start, or any time from Settings (`asked`).
+fn offer_migration(asked: bool) {
+    if !asked && store::load::<bool>("migrated.json").is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let sources = migrate::detect();
+        let icons = migrate::icons(&sources);
+        let list: Vec<Value> =
+            sources.iter().zip(icons).map(|(s, icon)| json!({ "id": s.id, "name": s.name, "icon": icon })).collect();
+        client::ui_task(move || {
+            if list.is_empty() && !asked {
+                store::save("migrated.json", &true); // nothing to move in from
+                return;
+            }
+            show_dialog(460, 340, &format!("onyxDialog.migrate({})", json!(list)));
+        });
+    });
+}
+
+fn run_migration(id: String) {
+    std::thread::spawn(move || {
+        let result = migrate::import(&id);
+        client::ui_task(move || {
+            let reply = match result {
+                Ok(imported) => {
+                    let visits = imported.history.len();
+                    store::import_history(imported.history);
+                    store::save("migrated.json", &true);
+                    let marks: Vec<Value> =
+                        imported.bookmarks.iter().map(|b| json!({ "url": b.url, "title": b.title, "time": b.time })).collect();
+                    json!({ "bookmarks": marks, "history": visits })
+                }
+                Err(error) => json!({ "error": error }),
+            };
+            dialog_js(&format!("onyxDialog.migrated({reply})"));
+        });
+    });
 }
 
 // ---------- Menus (drawn by menu.html, see menus.rs) ----------
@@ -660,7 +757,9 @@ pub fn remove_tab(id: u32) {
 pub fn close_all_tabs() -> bool {
     let views: Vec<BrowserView> = with(|s| {
         s.closing = true;
-        s.tabs.iter().map(|t| t.view.clone()).collect()
+        // The menu and dialog float over the window and aren't closed with it: without this
+        // their pages stay open and Onyx never quits.
+        s.tabs.iter().map(|t| t.view.clone()).chain(s.menu_view.clone()).chain(s.dialog_view.clone()).collect()
     });
     for view in &views {
         if let Some(host) = view.browser().and_then(|b| b.host()) {
@@ -874,7 +973,8 @@ fn apply_prefs(json: &str) {
     shields::set_config(config);
     with(|s| {
         s.search = prefs["search"].as_str().unwrap_or("ddg").into();
-        s.startup = prefs["startup"].as_str().unwrap_or("newtab").into();
+        s.startup = prefs["startup"].as_str().unwrap_or("restore").into();
+        s.confirm_close = prefs["confirmClose"].as_bool().unwrap_or(true);
         // Simple mode: the classic Onyx window, without sidebar and bookmarks bar (their settings are kept).
         s.simple = prefs["simple"].as_bool().unwrap_or(false);
         s.sidebar_on = prefs["sidebar"].as_bool().unwrap_or(true) && !s.simple;
@@ -952,6 +1052,7 @@ pub fn command(line: &str, source: Option<Browser>) {
             apply_prefs(arg);
             if !with(|s| std::mem::replace(&mut s.started, true)) {
                 open_startup_tabs();
+                offer_migration(false);
             }
         }
         "prefs" => apply_prefs(arg),
@@ -1102,6 +1203,20 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "menu-close" => hide_menu(),
+        "dialog-close" => hide_dialog(),
+        "close-all" => {
+            hide_dialog();
+            with(|s| s.close_confirmed = true);
+            if let Some(window) = window.clone() {
+                window.close();
+            }
+        }
+        "migrate-show" => offer_migration(true),
+        "migrate-yes" => run_migration(arg.to_string()),
+        "migrate-no" => {
+            store::save("migrated.json", &true);
+            hide_dialog();
+        }
         "panel" => toggle_panel(arg),
         "tab" | "tab-private" => {
             // From Onyx's pages: open a web address in a new tab.

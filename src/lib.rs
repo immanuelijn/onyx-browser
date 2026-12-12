@@ -4,6 +4,7 @@ pub mod app;
 mod browser;
 mod client;
 mod menus;
+mod migrate;
 mod renderer;
 pub mod shields;
 mod store;

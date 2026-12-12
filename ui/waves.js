@@ -12,7 +12,7 @@ const THEMES = {
   blush:    { name: 'Blush',    bg: ['#fdf0e8', '#f7ded8'], glow: '#ffffff', waves: ['#f4d1c6', '#edc4ca', '#dca9d7', '#c493e6', '#a87ee9'], light: true },
   mist:     { name: 'Mist',     bg: ['#f3f5fa', '#e5e9f3'], glow: '#ffffff', waves: ['#dbe2f1', '#c9d4ed', '#b5c5e7', '#a1b4df', '#8ea4d6'], light: true },
 };
-const DEFAULT_THEME = 'midnight';
+const DEFAULT_THEME = 'graphite';
 
 // Small deterministic random generator, so a theme always draws the same waves.
 function seeded(seed) {

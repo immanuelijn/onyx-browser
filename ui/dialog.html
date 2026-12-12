@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onyx dialog</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  /* One card filling a view that floats over the window (browser.rs show_dialog sizes it). */
+  html, body { height: 100%; overflow: hidden; user-select: none; }
+  body { background: #1e1e22; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); font-size: 14px; cursor: default; }
+  .card { display: none; height: 100%; padding: 24px 26px 22px; flex-direction: column; animation: in .28s var(--ease); }
+  .card.on { display: flex; }
+  @keyframes in { from { opacity: 0; transform: scale(.96); } }
+  h1 { margin: 0 0 14px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  p { margin: 0; color: #d1d1d6; line-height: 1.45; }
+  p b { color: var(--text); }
+  .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: auto; }
+  button { height: 38px; padding: 0 20px; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; transition: background .15s, transform .1s; }
+  button:active { transform: scale(.97); }
+  .primary { border: 0; background: #c2cdff; color: #10131f; box-shadow: 0 0 0 2px #1e1e22, 0 0 0 4px #c2cdff; }
+  .primary:hover { background: #d3dbff; }
+  .secondary { border: 1px solid rgba(255,255,255,.18); background: transparent; color: #c2cdff; }
+  .secondary:hover { background: rgba(255,255,255,.06); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .check { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: #d1d1d6; cursor: pointer; width: fit-content; }
+  .check input { appearance: none; width: 18px; height: 18px; margin: 0; border: 2px solid #8e8e93; border-radius: 3px; display: grid; place-items: center; cursor: pointer; }
+  .check input:checked { background: #c2cdff; border-color: #c2cdff; }
+  .check input:checked::after { content: ""; width: 9px; height: 5px; border: solid #10131f; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+
+  /* Moving in from another browser. */
+  #migrate { align-items: center; text-align: center; padding-top: 30px; }
+  .focus { position: relative; width: 104px; height: 104px; display: grid; place-items: center; margin-bottom: 18px; }
+  .focus i { position: absolute; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.75); animation: bracket .6s var(--ease) both; }
+  .focus i:nth-child(1) { left: 0; top: 0; border-width: 2px 0 0 2px; }
+  .focus i:nth-child(2) { right: 0; top: 0; border-width: 2px 2px 0 0; }
+  .focus i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+  .focus i:nth-child(4) { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+  @keyframes bracket { from { opacity: 0; scale: 1.5; } }
+  .app { width: 68px; height: 68px; border-radius: 16px; object-fit: contain; display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #fff; animation: pop .5s .1s var(--ease) both; }
+  @keyframes pop { from { opacity: 0; scale: .6; } }
+  #migrate h1 { font-size: 20px; margin-bottom: 8px; }
+  #migrate p { max-width: 360px; font-size: 13px; color: #a1a1a6; }
+  .others { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .others button { height: 30px; padding: 0 11px 0 7px; display: flex; align-items: center; gap: 7px; font-size: 12px; border: 1px solid rgba(255,255,255,.12); background: transparent; color: #d1d1d6; }
+  .others button:hover { background: rgba(255,255,255,.06); }
+  .others img, .others span.tile { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; display: grid; place-items: center; color: #fff; }
+  #migrate .row { justify-content: center; width: 100%; }
+  #migrate .row button { min-width: 120px; }
+  .spinner { width: 26px; height: 26px; margin: 18px auto 0; border-radius: 50%; border: 3px solid rgba(255,255,255,.15); border-top-color: #c2cdff; animation: spin .8s linear infinite; }
+  @keyframes spin { to { rotate: 1turn; } }
+  .done { color: var(--low) !important; }
+  .error { color: #ff6961 !important; }
+</style>
+</head>
+<body>
+  <div class="card" id="closeAll" role="alertdialog" aria-labelledby="closeTitle" aria-describedby="closeText">
+    <h1 id="closeTitle">Close all tabs?</h1>
+    <p id="closeText"></p>
+    <label class="check"><input type="checkbox" id="dontAsk">Don't ask me again</label>
+    <div class="row">
+      <button class="primary" id="closeYes">Close all</button>
+      <button class="secondary" id="closeNo">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card" id="migrate" role="dialog" aria-labelledby="migrateTitle" aria-describedby="migrateText">
+    <div class="focus"><i></i><i></i><i></i><i></i><span id="appIcon"></span></div>
+    <h1 id="migrateTitle"></h1>
+    <p id="migrateText"></p>
+    <div class="others" id="others"></div>
+    <div id="busy" hidden><div class="spinner"></div></div>
+    <div class="row" id="migrateButtons"></div>
+  </div>
+
+  <script src="onyx.js"></script>
+  <script>
+    // Drawn on request by the browser (browser.rs): onyxDialog.closeAll(count), .migrate(browsers), .migrated(result).
+    const $ = (id) => document.getElementById(id);
+    let open = null;
+    let browsers = [];
+    let chosen = null;
+
+    function show(id) {
+      for (const card of document.querySelectorAll('.card')) card.classList.toggle('on', card.id === id);
+      open = id;
+    }
+    function button(text, primary, onclick) {
+      const b = document.createElement('button');
+      b.className = primary ? 'primary' : 'secondary';
+      b.textContent = text;
+      b.onclick = onclick;
+      return b;
+    }
+    function appIcon(browser, size) {
+      if (browser.icon && browser.icon.startsWith('data:image/png;base64,')) {
+        const img = document.createElement('img');
+        img.src = browser.icon;
+        img.alt = '';
+        img.className = size ? '' : 'app';
+        return img;
+      }
+      const tile = document.createElement('span'); // no icon found: a letter tile
+      tile.className = size ? 'tile' : 'app';
+      tile.textContent = browser.name[0];
+      tile.style.background = letterColor(browser.name);
+      return tile;
+    }
+
+    function ask(browser) {
+      chosen = browser;
+      $('appIcon').replaceChildren(appIcon(browser));
+      $('migrateTitle').textContent = `Migrate from ${browser.name}?`;
+      $('migrateText').className = '';
+      $('migrateText').textContent = `Brings over all your ${browser.name} bookmarks and history. Nothing in ${browser.name} is changed. Tip: closing ${browser.name} first makes sure Onyx gets everything.`;
+      const others = browsers.filter((b) => b !== browser);
+      $('others').replaceChildren(...others.map((b) => {
+        const other = document.createElement('button');
+        other.append(appIcon(b, 'small'), b.name);
+        other.title = `Migrate from ${b.name} instead`;
+        other.onclick = () => ask(b);
+        return other;
+      }));
+      $('others').hidden = !others.length;
+      $('busy').hidden = true;
+      $('migrateButtons').replaceChildren(
+        button('No', false, () => onyxSend('migrate-no')),
+        button('Yes', true, () => {
+          $('migrateTitle').textContent = `Migrating from ${browser.name}…`;
+          $('others').hidden = true;
+          $('busy').hidden = false;
+          $('migrateButtons').replaceChildren();
+          onyxSend('migrate-yes', browser.id);
+        }),
+      );
+      $('migrateButtons').lastChild.focus();
+    }
+
+    window.onyxDialog = {
+      closeAll(count) {
+        $('closeText').innerHTML = `You have <b>${Number(count)} tabs</b> open in this browser window.`;
+        $('dontAsk').checked = false;
+        show('closeAll');
+        $('closeYes').focus();
+      },
+      migrate(list) {
+        browsers = list;
+        show('migrate');
+        if (list.length) { ask(list[0]); return; }
+        $('appIcon').replaceChildren();
+        $('migrateTitle').textContent = 'No other browsers found';
+        $('migrateText').textContent = 'Onyx looks for Chrome, Edge, Brave, Opera, Vivaldi, Chromium and Firefox on this computer.';
+        $('others').hidden = true;
+        $('busy').hidden = true;
+        $('migrateButtons').replaceChildren(button('OK', true, () => onyxSend('dialog-close')));
+        $('migrateButtons').lastChild.focus();
+      },
+      migrated(result) {
+        $('busy').hidden = true;
+        if (result.error) {
+          $('migrateTitle').textContent = `Couldn't migrate from ${chosen.name}`;
+          $('migrateText').textContent = result.error;
+          $('migrateText').className = 'error';
+          $('migrateButtons').replaceChildren(button('Cancel', false, () => onyxSend('dialog-close')), button('Try again', true, () => ask(chosen)));
+          return;
+        }
+        // Bookmarks live in Onyx's pages' local storage: add the ones Onyx doesn't have yet.
+        const marks = loadBookmarks();
+        const have = new Set(marks.map((b) => b.url));
+        const added = result.bookmarks.filter((b) => toWebUrl(b.url) && !have.has(b.url) && have.add(b.url));
+        saveBookmarks(marks.concat(added));
+        $('migrateTitle').textContent = `Welcome over from ${chosen.name}`;
+        $('migrateText').className = 'done';
+        $('migrateText').textContent = `Moved ${added.length.toLocaleString()} bookmark${added.length === 1 ? '' : 's'} and ${result.history.toLocaleString()} history entr${result.history === 1 ? 'y' : 'ies'}.`;
+        $('migrateButtons').replaceChildren(button('Done', true, () => onyxSend('dialog-close')));
+        $('migrateButtons').lastChild.focus();
+      },
+      hide() { show(null); },
+    };
+
+    $('closeYes').onclick = () => {
+      if ($('dontAsk').checked) setPref('confirmClose', false);
+      onyxSend('close-all');
+    };
+    $('closeNo').onclick = () => onyxSend('dialog-close');
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && open) onyxSend('dialog-close');
+    });
+    // Clicking elsewhere cancels "Close all tabs?"; the migration question stays until answered.
+    addEventListener('blur', () => { if (open === 'closeAll') onyxSend('dialog-close'); });
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

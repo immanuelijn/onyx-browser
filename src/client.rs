@@ -258,7 +258,9 @@ wrap_life_span_handler! {
             let tab = browser.and_then(|b| browser::tab_id(b));
             match tab {
                 Some(id) => {
-                    browser::remove_tab(id);
+                    // Removing the tab's view finishes the close. Not from inside this callback:
+                    // pages with a pagehide handler then never close (and Onyx never quits).
+                    ui_task(move || browser::remove_tab(id));
                     1
                 }
                 None => 0,
@@ -500,16 +502,80 @@ wrap_request_handler! {
             _request: Option<&mut Request>,
             _is_navigation: ::std::os::raw::c_int,
             _is_download: ::std::os::raw::c_int,
-            _request_initiator: Option<&CefString>,
+            request_initiator: Option<&CefString>,
             _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
         ) -> Option<ResourceRequestHandler> {
-            Some(ShieldsHandler::new())
+            let initiator = request_initiator.map(|i| i.to_string()).unwrap_or_default();
+            Some(ShieldsHandler::new(initiator, Default::default()))
+        }
+    }
+}
+
+wrap_resource_handler! {
+    // Serves a redirect stand-in from memory: an empty image, a silent clip or a do-nothing ad script.
+    struct StandInHandler {
+        mime: String,
+        body: Arc<Vec<u8>>,
+        sent: Arc<Mutex<usize>>,
+    }
+
+    impl ResourceHandler {
+        fn open(
+            &self,
+            _request: Option<&mut Request>,
+            handle_request: Option<&mut ::std::os::raw::c_int>,
+            _callback: Option<&mut Callback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(handle) = handle_request {
+                *handle = 1;
+            }
+            1
+        }
+
+        fn response_headers(
+            &self,
+            response: Option<&mut Response>,
+            response_length: Option<&mut i64>,
+            _redirect_url: Option<&mut CefString>,
+        ) {
+            if let Some(response) = response {
+                response.set_status(200);
+                response.set_status_text(Some(&CefString::from("OK")));
+                response.set_mime_type(Some(&CefString::from(self.mime.as_str())));
+                // Ad scripts are often loaded with crossorigin="anonymous".
+                response.set_header_by_name(Some(&CefString::from("Access-Control-Allow-Origin")), Some(&CefString::from("*")), 1);
+            }
+            if let Some(length) = response_length {
+                *length = self.body.len() as i64;
+            }
+        }
+
+        fn read(
+            &self,
+            data_out: *mut u8,
+            bytes_to_read: ::std::os::raw::c_int,
+            bytes_read: Option<&mut ::std::os::raw::c_int>,
+            _callback: Option<&mut ResourceReadCallback>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(bytes_read), Ok(want)) = (bytes_read, usize::try_from(bytes_to_read)) else { return 0 };
+            let mut sent = self.sent.lock().unwrap();
+            let chunk = &self.body[*sent..(*sent + want).min(self.body.len())];
+            // SAFETY: CEF hands us a buffer of bytes_to_read bytes, and chunk is no longer than that.
+            unsafe { std::ptr::copy_nonoverlapping(chunk.as_ptr(), data_out, chunk.len()) };
+            *sent += chunk.len();
+            *bytes_read = chunk.len() as _;
+            (!chunk.is_empty()) as _
         }
     }
 }
 
 wrap_resource_request_handler! {
-    struct ShieldsHandler;
+    struct ShieldsHandler {
+        // Origin that started the request: the page address while a tab's first page still loads.
+        initiator: String,
+        // A harmless stand-in (mime type, body) to serve instead of a blocked resource.
+        stand_in: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+    }
 
     impl ResourceRequestHandler {
         /// Ad and tracker blocking. Runs on the network thread, so no browser::State here.
@@ -554,18 +620,38 @@ wrap_resource_request_handler! {
             let page = browser
                 .and_then(|b| b.main_frame())
                 .map(|f| owned(f.url()))
-                .unwrap_or_default();
-            if shields::should_block(&url, &page, kind) {
+                .filter(|u| u.starts_with("http"))
+                .unwrap_or_else(|| self.initiator.clone());
+            let verdict = shields::check(&url, &page, kind);
+            if verdict != shields::Verdict::Allow {
                 if let Some(id) = browser_id {
                     shields::count_block(id);
                     render_soon();
                 }
-                return ReturnValue::CANCEL;
+            }
+            match verdict {
+                shields::Verdict::Allow => {}
+                shields::Verdict::Block => return ReturnValue::CANCEL,
+                // Pages that check whether their ad script ran get a stand-in that never reaches the network.
+                shields::Verdict::Redirect(mime, body) => {
+                    *self.stand_in.lock().unwrap() = Some((mime, body));
+                    return ReturnValue::CONTINUE;
+                }
             }
             if shields::sends_gpc(&page) {
                 request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
             }
             ReturnValue::CONTINUE
+        }
+
+        fn resource_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+        ) -> Option<ResourceHandler> {
+            let (mime, body) = self.stand_in.lock().unwrap().take()?;
+            Some(StandInHandler::new(mime, Arc::new(body), Default::default()))
         }
     }
 }
@@ -859,6 +945,9 @@ wrap_window_delegate! {
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
 
         fn can_close(&self, window: Option<&mut Window>) -> ::std::os::raw::c_int {
+            if !browser::confirm_close() {
+                return 0; // "Close all tabs?" is showing; its button closes the window again
+            }
             if let Some(window) = window.filter(|_| !browser::with(|s| s.closing)) {
                 // Remember the size for next time (the normal size, not the maximized one).
                 let mut size = store::load::<store::WindowSize>("window.json").unwrap_or_default();

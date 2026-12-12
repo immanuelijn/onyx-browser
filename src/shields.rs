@@ -5,8 +5,9 @@ use adblock::{
     Engine,
     lists::{FilterSet, ParseOptions},
     request::Request,
-    resources::{PermissionMask, Resource},
+    resources::{MimeType, PermissionMask, Resource, ResourceType},
 };
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use std::{
     collections::HashMap,
     path::Path,
@@ -149,26 +150,132 @@ pub fn load_lists(dir: &Path) {
             Err(e) => eprintln!("Onyx shields: cannot read {name}: {e}"),
         }
     }
+    filters.add_filter_list(ONYX_RULES.to_string(), ParseOptions::default());
     let mut engine = Engine::new_with_filter_set(filters);
-    // Scriptlets: the small scripts behind ##+js(...) rules, e.g. against YouTube ads.
+    // Scriptlets (the small scripts behind ##+js(...) rules) and redirect stand-ins: Onyx's own,
+    // plus the cookie-notice and YouTube ones in resources.json.
+    let mut resources = onyx_resources();
     match std::fs::read_to_string(dir.join("resources.json")).map(|json| serde_json::from_str::<Vec<Resource>>(&json)) {
-        Ok(Ok(resources)) => engine.use_resources(resources),
+        Ok(Ok(list)) => resources.extend(list),
         Ok(Err(e)) => eprintln!("Onyx shields: bad resources.json: {e}"),
         Err(e) => eprintln!("Onyx shields: cannot read resources.json: {e}"),
     }
+    engine.use_resources(resources);
     let _ = ENGINE.set(engine);
 }
 
+const ONYX_RULES: &str = include_str!("onyx-rules.txt");
+const SCRIPTLETS_JS: &str = include_str!("scriptlets.js");
+const REDIRECTS_JS: &str = include_str!("redirects.js");
+/// Only uBlock Origin's own lists may use these (they can run any code on a page).
+const TRUSTED: PermissionMask = PermissionMask::from_bits(1);
+
+fn resource(name: &str, aliases: &[&str], mime: MimeType, bytes: &[u8]) -> Resource {
+    Resource {
+        name: name.to_string(),
+        aliases: aliases.iter().map(|a| a.to_string()).collect(),
+        kind: ResourceType::Mime(mime),
+        content: BASE64_STANDARD.encode(bytes),
+        dependencies: vec![],
+        permission: PermissionMask::default(),
+    }
+}
+
+/// Onyx's own scriptlets (scriptlets.js) and redirect stand-ins (redirects.js, redirects/).
+fn onyx_resources() -> Vec<Resource> {
+    let mut out = Vec::new();
+    let mut helpers = Vec::new();
+    // Sections start at "// @<what> <name> [alias...] [trusted]" lines.
+    for (file, js) in [("scriptlets", SCRIPTLETS_JS), ("redirects", REDIRECTS_JS)] {
+        for section in js.split("\n// @").skip(1) {
+            let (header, code) = section.split_once('\n').unwrap_or((section, ""));
+            let mut words: Vec<&str> = header.split_whitespace().collect();
+            let trusted = words.last() == Some(&"trusted");
+            if trusted {
+                words.pop();
+            }
+            let (Some(&what), Some(&name)) = (words.first(), words.get(1)) else { continue };
+            let aliases = &words[2..];
+            let code = code.trim();
+            match (file, what) {
+                ("scriptlets", "helper") => {
+                    helpers.push(name.to_string());
+                    out.push(resource(name, aliases, MimeType::FnJavascript, code.as_bytes()));
+                }
+                ("scriptlets", "scriptlet") => {
+                    let mut r = resource(name, aliases, MimeType::ApplicationJavascript, code.as_bytes());
+                    if trusted {
+                        r.permission = TRUSTED;
+                    }
+                    out.push(r);
+                }
+                ("redirects", "redirect") => out.push(resource(name, aliases, MimeType::ApplicationJavascript, code.as_bytes())),
+                _ => eprintln!("Onyx shields: unknown section {what} {name} in {file}.js"),
+            }
+        }
+    }
+    for r in out.iter_mut().filter(|r| r.kind == ResourceType::Mime(MimeType::ApplicationJavascript) && r.content.len() > 0) {
+        if BASE64_STANDARD.decode(&r.content).is_ok_and(|c| c.starts_with(b"function ")) {
+            r.dependencies = helpers.clone();
+        }
+    }
+    let text: [(&str, &[&str], MimeType, &str); 6] = [
+        ("noop.txt", &["nooptext"], MimeType::TextPlain, ""),
+        ("noop.css", &["noopcss"], MimeType::TextCss, ""),
+        ("noop.html", &["noopframe"], MimeType::TextHtml, "<!DOCTYPE html>"),
+        ("noop.json", &["noopjson"], MimeType::ApplicationJson, "{}"),
+        ("noop-vast2.xml", &["noopvast-2.0"], MimeType::TextXml, "<VAST version=\"2.0\"></VAST>"),
+        ("noop-vast3.xml", &["noopvast-3.0", "noop-vast4.xml", "noopvast-4.0"], MimeType::TextXml, "<VAST version=\"3.0\"></VAST>"),
+    ];
+    for (name, aliases, mime, body) in text {
+        out.push(resource(name, aliases, mime, body.as_bytes()));
+    }
+    let media: [(&str, &[&str], MimeType, &[u8]); 6] = [
+        ("1x1.gif", &["1x1-transparent.gif", "abp-resource:1x1-transparent-gif"], MimeType::ImageGif, include_bytes!("redirects/1x1.gif")),
+        ("2x2.png", &["2x2-transparent.png", "abp-resource:2x2-transparent-png"], MimeType::ImagePng, include_bytes!("redirects/2x2.png")),
+        ("3x2.png", &["3x2-transparent.png", "abp-resource:3x2-transparent-png"], MimeType::ImagePng, include_bytes!("redirects/3x2.png")),
+        ("32x32.png", &["32x32-transparent.png", "abp-resource:32x32-transparent-png"], MimeType::ImagePng, include_bytes!("redirects/32x32.png")),
+        ("noop-0.1s.mp3", &["noopmp3-0.1s", "abp-resource:blank-mp3"], MimeType::AudioMp3, include_bytes!("redirects/noop-0.1s.mp3")),
+        ("noop-1s.mp4", &["noopmp4-1s", "abp-resource:blank-mp4"], MimeType::VideoMp4, include_bytes!("redirects/noop-1s.mp4")),
+    ];
+    for (name, aliases, mime, bytes) in media {
+        out.push(resource(name, aliases, mime, bytes));
+    }
+    out
+}
+
+/// What to do with a request.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    Allow,
+    Block,
+    /// Answer with this stand-in (MIME type, body) instead: pages that check for the blocked
+    /// script find a harmless one.
+    Redirect(String, Vec<u8>),
+}
+
 /// `kind` uses adblock's request type names (script, image, xhr, ...).
-pub fn should_block(url: &str, source_url: &str, kind: &str) -> bool {
-    let Some(engine) = ENGINE.get() else { return false };
+pub fn check(url: &str, source_url: &str, kind: &str) -> Verdict {
+    // Network thread: the first requests after startup wait for the lists instead of slipping through.
+    let engine = ENGINE.wait();
     if !url.starts_with("http") || !enabled_for(source_url) {
-        return false;
+        return Verdict::Allow;
     }
-    match Request::new(url, source_url, kind, "GET") {
-        Ok(request) => engine.check_network_request(&request).should_block(),
-        Err(_) => false,
+    let Ok(request) = Request::new(url, source_url, kind, "GET") else { return Verdict::Allow };
+    let result = engine.check_network_request(&request);
+    if !result.should_block() {
+        return Verdict::Allow;
     }
+    match result.redirect.as_deref().and_then(decode_data_url) {
+        Some((mime, body)) => Verdict::Redirect(mime, body),
+        None => Verdict::Block,
+    }
+}
+
+/// "data:text/plain;base64,AAAA" -> ("text/plain", bytes)
+fn decode_data_url(url: &str) -> Option<(String, Vec<u8>)> {
+    let (mime, data) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    Some((mime.to_string(), BASE64_STANDARD.decode(data).ok()?))
 }
 
 // ---------- Cosmetic filtering (hiding ads that come from the page itself) ----------
@@ -380,23 +487,46 @@ mod tests {
     fn blocks_trackers_but_not_pages() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/lists");
         load_lists(&dir);
-        assert!(should_block(
-            "https://www.google-analytics.com/analytics.js",
-            "https://example.com/",
-            "script"
-        ));
-        assert!(should_block(
-            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
-            "https://example.com/",
-            "script"
-        ));
-        assert!(!should_block("https://example.com/app.js", "https://example.com/", "script"));
-        assert!(!should_block("https://duckduckgo.com/", "", "document"));
+        assert!(matches!(check("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1", "https://news.example/", "script"),
+            Verdict::Redirect(mime, body) if mime == "application/javascript" && String::from_utf8_lossy(&body).contains("loaded: true")));
+        let blocked = |url: &str| check(url, "https://example.com/", "script") != Verdict::Allow;
+        assert!(blocked("https://www.google-analytics.com/analytics.js"));
+        assert!(blocked("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"));
+        assert_eq!(check("https://example.com/app.js", "https://example.com/", "script"), Verdict::Allow);
+        assert_eq!(check("https://duckduckgo.com/", "", "document"), Verdict::Allow);
 
         // Cosmetic: DuckDuckGo's "Upgrade to our browser" popover and generic ad classes.
         let (ddg, _) = page_scripts("https://duckduckgo.com/?q=hello", true).unwrap();
         assert!(ddg.contains("serp-popover-promo"));
         assert!(generic_css("https://example.com/", &["adsbygoogle-wrapper".into(), "article".into()], &[]) == ".adsbygoogle-wrapper{display:none!important}\n");
         assert!(page_scripts("file:///C:/x.html", true).is_none());
+    }
+
+    #[test]
+    fn onyx_resources_parse_and_load() {
+        let all = onyx_resources();
+        let find = |name: &str| all.iter().find(|r| r.name == name || r.aliases.iter().any(|a| a == name)).unwrap();
+        assert!(find("set.js").dependencies.contains(&"onyx-helpers.fn".to_string()));
+        assert!(find("noopjs").dependencies.is_empty());
+        let gpt = String::from_utf8(BASE64_STANDARD.decode(&find("googletagservices_gpt.js").content).unwrap()).unwrap();
+        assert!(gpt.starts_with("(function") && gpt.contains("googletag"));
+        assert_eq!(decode_data_url("data:text/plain;base64,aGk="), Some(("text/plain".into(), b"hi".to_vec())));
+
+        // Scriptlet rules now produce code (they used to have nothing to call).
+        let mut filters = FilterSet::new(false);
+        filters.add_filter_list("example.com##+js(set, adBlockDetected, false)\nexample.com##+js(aopr, detector)\n||ads.example.com/gpt.js$script,redirect=googletagservices_gpt.js".into(), ParseOptions::default());
+        let mut test = Engine::new_with_filter_set(filters);
+        test.use_resources(onyx_resources());
+        let script = test.url_cosmetic_resources("https://example.com/").injected_script;
+        assert!(script.contains("function onyxSetConstant") && script.contains("onyxSetConstant(\"adBlockDetected\", \"false\")") && script.contains("function onyxMatcher"));
+        assert!(script.contains("onyxAbortOnRead(\"detector\")"));
+        let request = Request::new("https://ads.example.com/gpt.js", "https://example.com/", "script", "GET").unwrap();
+        assert!(test.check_network_request(&request).redirect.unwrap().starts_with("data:application/javascript;base64,"));
+        // Untrusted lists can't use trusted scriptlets.
+        let mut untrusted = FilterSet::new(false);
+        untrusted.add_filter_list("example.com##+js(trusted-click-element, button)".into(), ParseOptions::default());
+        let mut plain = Engine::new_with_filter_set(untrusted);
+        plain.use_resources(onyx_resources());
+        assert!(!plain.url_cosmetic_resources("https://example.com/").injected_script.contains("onyxClickElement"));
     }
 }
