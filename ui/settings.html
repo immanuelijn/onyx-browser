@@ -20,6 +20,14 @@
   .about b { font-size: 18px; }
   .about p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
   section { scroll-margin-top: 20px; }
+  body.simple .full-only { opacity: .45; pointer-events: none; }
+  h2 { display: flex; align-items: center; gap: 7px; }
+  h2 .ico { width: 14px; height: 14px; color: var(--accent); }
+  .btn { display: inline-flex; align-items: center; gap: 7px; }
+  .btn .ico { width: 14px; height: 14px; }
+  .addsite { display: flex; gap: 10px; padding: 12px 18px; }
+  .addsite input { flex: 1; height: 34px; border: 0; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13.5px; color: var(--text); background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--glass-line); }
+  .addsite input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 </style>
 </head>
 <body>
@@ -30,6 +38,7 @@
     <a href="#startup"><svg viewBox="0 0 16 16"><path d="M8 2v5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>On startup</a>
     <a href="#shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></svg>Shields</a>
     <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
+    <a href="#sidebar"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>Sidebar</a>
     <a href="#privacy"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>Privacy and data</a>
     <a href="#keys"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.5M6.5 7h.5M9 7h.5M11.5 7h.5M5 9.5h6"/></svg>Shortcuts</a>
     <a href="#about"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01"/></svg>About Onyx</a>
@@ -40,12 +49,12 @@
       <header><h1>Settings</h1></header>
 
       <section id="search">
-        <h2>Search engine</h2>
+        <h2><i data-icon="search"></i>Search engine</h2>
         <div class="card glass" id="engines"></div>
       </section>
 
       <section id="startup">
-        <h2>On startup</h2>
+        <h2><i data-icon="rocket"></i>On startup</h2>
         <div class="card glass">
           <label class="option"><span>Open the new tab page</span><input type="radio" name="startup" value="newtab"></label>
           <label class="option"><span>Continue where you left off<span class="desc">Reopens the tabs you had open. Private tabs are never reopened.</span></span><input type="radio" name="startup" value="restore"></label>
@@ -53,30 +62,46 @@
       </section>
 
       <section id="shields">
-        <h2>Shields</h2>
+        <h2><i data-icon="shield"></i>Shields</h2>
         <div class="card glass">
-          <div class="option"><span>Ads and trackers are blocked on every site<span class="desc">EasyList, EasyPrivacy and uBlock Origin's lists, including cookie notices. Turn Shields off for one site with the shield in the address bar.</span></span><button class="btn" id="resetStats">Reset stats</button></div>
+          <div class="option"><span>Ads and trackers are blocked on every site<span class="desc">EasyList, EasyPrivacy and uBlock Origin's lists, including cookie notices. Turn Shields off for one site with the shield in the address bar.</span></span><button class="btn" id="resetStats"><i data-icon="reload"></i>Reset stats</button></div>
           <label class="option"><span>Block YouTube ads<span class="desc">Removes ads from YouTube's videos and pages, and skips any that still start.</span></span><input type="checkbox" class="switch" data-pref="youtube"></label>
           <label class="option"><span>Remove tracking from links<span class="desc">Strips utm_, fbclid, gclid and similar tags from the addresses you open.</span></span><input type="checkbox" class="switch" data-pref="strip"></label>
           <label class="option"><span>Send Global Privacy Control<span class="desc">Tells sites not to sell or share your data. Some places, like California, make this legally binding.</span></span><input type="checkbox" class="switch" data-pref="gpc"></label>
         </div>
-        <h2 style="margin-top:14px">Sites with Shields off</h2>
+        <h2 style="margin-top:14px"><i data-icon="blocked"></i>Sites with Shields off</h2>
         <div class="card glass" id="offSites"></div>
       </section>
 
       <section id="appearance">
-        <h2>Appearance</h2>
+        <h2><i data-icon="palette"></i>Appearance</h2>
         <div class="card glass">
           <div class="option"><span>Accent color</span><div class="accents" id="accents"></div></div>
-          <div class="option"><span>New tab page<span class="desc">Wallpaper, clock, stats and shortcuts: use Customize on the new tab page.</span></span><button class="btn" id="openNewTab">Open new tab</button></div>
+          <label class="option"><span>Simple mode<span class="desc">The classic Onyx look: a clean window without the sidebar and bookmarks bar, and a new tab page with just the clock, search and shortcuts. Your other settings are kept for when you turn it off.</span></span><input type="checkbox" class="switch" data-pref="simple"></label>
+          <label class="option full-only"><span>Show sidebar<span class="desc">Home, bookmarks, history, downloads and your own sites on the left.</span></span><input type="checkbox" class="switch" data-pref="sidebar"></label>
+          <label class="option full-only"><span>Show bookmarks bar<span class="desc">Your bookmarks under the address bar.</span></span><input type="checkbox" class="switch" data-pref="bookmarksBar"></label>
+          <div class="option"><span>New tab page<span class="desc">Wallpaper, clock, stats, speed dial and suggestions: use Customize on the new tab page.</span></span><button class="btn" id="openNewTab"><i data-icon="sliders"></i>Open new tab</button></div>
+        </div>
+      </section>
+
+      <section id="sidebar">
+        <h2><i data-icon="sidebar"></i>Sidebar sites</h2>
+        <div class="card glass">
+          <div class="option"><span>Sites you add here open in the side panel, next to the page you're on: chat, music, notes, anything.<span class="desc">Right-click a site in the sidebar to open it in a tab or remove it.</span></span></div>
+          <div id="sidebarSites"></div>
+          <form class="addsite" id="addSite">
+            <input id="siteUrl" placeholder="Address, like web.whatsapp.com" autocomplete="off" spellcheck="false" aria-label="Site address">
+            <button class="btn primary" type="submit"><i data-icon="plus"></i>Add</button>
+          </form>
         </div>
       </section>
 
       <section id="privacy">
-        <h2>Privacy and data</h2>
+        <h2><i data-icon="lock"></i>Privacy and data</h2>
         <div class="card glass">
           <div class="option"><span>Clear browsing history<span class="desc">Every page in History. Bookmarks stay.</span></span><button class="btn danger" id="clearHistory">Clear…</button></div>
           <div class="option"><span>Clear cookies and cache<span class="desc">Signs you out of websites.</span></span><button class="btn danger" id="clearData">Clear…</button></div>
+          <div class="option"><span>Clear saved site icons<span class="desc">Onyx keeps the icons of sites you visit, so the new tab page, sidebar and bookmarks bar can show them without contacting the sites.</span></span><button class="btn danger" id="clearIcons">Clear…</button></div>
           <div class="option"><span>Third-party cookies<span class="desc">Always blocked. Sites' own cookies (your logins) keep working.</span></span><span class="desc">On</span></div>
           <div class="option"><span>Hide your local network address<span class="desc">WebRTC can't reveal your computer's address on your home network.</span></span><span class="desc">On</span></div>
           <div class="option"><span>Fake-site warnings<span class="desc">Warns before opening look-alikes of popular sites, like paypa1.com.</span></span><span class="desc">On</span></div>
@@ -84,12 +109,12 @@
       </section>
 
       <section id="keys">
-        <h2>Keyboard shortcuts</h2>
+        <h2><i data-icon="keyboard"></i>Keyboard shortcuts</h2>
         <div class="card glass keys" id="keyList"></div>
       </section>
 
       <section id="about">
-        <h2>About</h2>
+        <h2><i data-icon="info"></i>About</h2>
         <div class="card glass about">
           <img src="icon.png" alt="">
           <div><b>Onyx</b> <span id="version"></span>
@@ -100,6 +125,7 @@
     </div>
   </main>
   <script src="onyx.js"></script>
+  <script src="icons.js"></script>
   <script src="waves.js"></script>
   <script src="settings.js"></script>
 </body>

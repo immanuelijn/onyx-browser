@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onyx menu</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  /* Sizes must match menus.rs: 6px padding, 32px items, 9px separators, 40px zoom row. */
+  html, body { height: 100%; overflow: hidden; user-select: none; }
+  body {
+    padding: 6px; background: #1e1e22; font-size: 13px; cursor: default;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.09);
+  }
+  .item { display: flex; align-items: center; gap: 11px; height: 32px; padding: 0 10px 0 11px; border-radius: 7px; color: var(--text); }
+  .item .ico { flex: none; color: #c7c7cc; }
+  .item .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .key { flex: none; color: var(--muted); font-size: 12px; }
+  .item .tick { flex: none; color: var(--accent); }
+  .item.sel { background: var(--accent); color: #fff; }
+  .item.sel .ico, .item.sel .key, .item.sel .tick { color: #fff; }
+  .item.disabled { color: var(--muted); }
+  .item.disabled .ico { color: var(--muted); }
+  .sep { height: 1px; margin: 4px 6px; background: rgba(255,255,255,.08); }
+  .zoom { display: flex; align-items: center; height: 40px; padding: 0 4px 0 11px; gap: 4px; }
+  .zoom .ico { color: #c7c7cc; margin-right: 7px; }
+  .zoom .label { flex: 1; }
+  .zoom output { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+  .zoom button { width: 32px; height: 30px; border: 0; border-radius: 7px; background: rgba(255,255,255,.07); color: var(--text); display: grid; place-items: center; }
+  .zoom button:hover { background: rgba(255,255,255,.14); }
+  .zoom button.fs { margin-left: 6px; }
+</style>
+</head>
+<body>
+  <div id="list" role="menu"></div>
+  <script src="onyx.js"></script>
+  <script src="icons.js"></script>
+  <script>
+    // Drawn on request by the browser (menus.rs): onyxMenu.show(items). Picking sends "menu-run <index>".
+    const list = document.getElementById('list');
+    let items = [];
+    let selected = -1;
+
+    function run(index) { items = []; onyxSend('menu-run', index); list.replaceChildren(); }
+    function select(i) {
+      selected = i;
+      list.querySelectorAll('.item').forEach((el) => el.classList.toggle('sel', Number(el.dataset.pos) === i));
+    }
+
+    window.onyxMenu = {
+      show(next) {
+        items = next;
+        selected = -1;
+        list.replaceChildren();
+        items.forEach((item, pos) => {
+          if (item.type === 'separator') {
+            list.append(Object.assign(document.createElement('div'), { className: 'sep' }));
+          } else if (item.type === 'zoom') {
+            const row = document.createElement('div');
+            row.className = 'zoom';
+            row.innerHTML = `${onyxIcon('zoom')}<span class="label">Zoom</span>
+              <button data-cmd="zoom-out" title="Zoom out (Ctrl+-)" aria-label="Zoom out">${onyxIcon('minus')}</button>
+              <output id="zoomValue"></output>
+              <button data-cmd="zoom-in" title="Zoom in (Ctrl+=)" aria-label="Zoom in">${onyxIcon('plus')}</button>
+              <button class="fs" data-cmd="fullscreen" title="Full screen (F11)" aria-label="Full screen">${onyxIcon('fullscreen')}</button>`;
+            row.querySelectorAll('button').forEach((b) => {
+              b.onclick = () => {
+                if (b.dataset.cmd === 'fullscreen') { onyxSend('menu-close'); onyxSend('fullscreen'); }
+                else onyxSend(b.dataset.cmd); // the menu stays open; the browser sends the new value
+              };
+            });
+            list.append(row);
+            onyxMenu.zoom(item.value);
+          } else {
+            const el = document.createElement('div');
+            el.className = `item${item.enabled ? '' : ' disabled'}`;
+            el.dataset.pos = pos;
+            el.setAttribute('role', item.checked === null ? 'menuitem' : 'menuitemcheckbox');
+            if (item.checked !== null) el.setAttribute('aria-checked', item.checked);
+            el.innerHTML = `${onyxIcon(item.icon)}<span class="label"></span><span class="key"></span>${item.checked ? `<span class="tick">${onyxIcon('check')}</span>` : ''}`;
+            el.querySelector('.label').textContent = item.label;
+            el.querySelector('.key').textContent = item.key || '';
+            if (item.enabled) {
+              el.onmouseenter = () => select(pos);
+              el.onclick = () => run(item.index);
+            }
+            list.append(el);
+          }
+        });
+      },
+      hide() { items = []; list.replaceChildren(); },
+      zoom(value) {
+        const out = document.getElementById('zoomValue');
+        if (out) out.textContent = `${Math.round(value)}%`;
+      },
+    };
+
+    list.onmouseleave = () => select(-1);
+    // Clicking anywhere else (another part of the window, another app) closes the menu.
+    addEventListener('blur', () => { if (items.length) { items = []; list.replaceChildren(); onyxSend('menu-close'); } });
+    addEventListener('keydown', (e) => {
+      const enabled = items.map((it, i) => (it.type === 'item' && it.enabled ? i : -1)).filter((i) => i >= 0);
+      if (e.key === 'Escape') { items = []; onyxSend('menu-close'); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!enabled.length) return;
+        const at = enabled.indexOf(selected);
+        const next = e.key === 'ArrowDown' ? (at + 1) % enabled.length : (at <= 0 ? enabled.length - 1 : at - 1);
+        select(enabled[next]);
+      } else if (e.key === 'Enter' && selected >= 0) run(items[selected].index);
+    });
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

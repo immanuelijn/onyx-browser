@@ -1,66 +1,72 @@
-//! Native menus: the ⋯ menu, a tab's right-click menu and the Shields menu.
-//! Each item runs a browser::command, so menus, keys and buttons share one code path.
+//! Onyx's menus: the main (⋯) menu, tab, Shields, bookmark and sidebar-site menus, and pages'
+//! right-click menus. menu.html draws them with icons; each item runs a browser::command, so
+//! menus, keys and buttons share one code path. Page menus answer CEF's callback instead.
 
 use crate::{browser, client, shields};
 use cef::*;
+use serde_json::{Value, json};
 use std::cell::RefCell;
 
-const FIRST_ID: i32 = 27000;
+const WIDTH: i32 = 292;
+const ITEM: i32 = 32;
+const SEPARATOR: i32 = 9;
+const ZOOM_ROW: i32 = 40;
+const PADDING: i32 = 6;
 
 thread_local! {
-    /// Commands of the menu that is open now, by item id - FIRST_ID.
+    /// Commands of the menu that is open now, by item index.
     static COMMANDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// A page's right-click menu waiting for the user's choice.
+    static CONTEXT: RefCell<Option<RunContextMenuCallback>> = const { RefCell::new(None) };
 }
 
 enum Item {
-    Command { label: String, command: String, key: Option<(i32, bool, bool)>, checked: Option<bool>, enabled: bool },
+    Command { label: String, icon: &'static str, key: &'static str, command: String, checked: Option<bool>, enabled: bool },
     Separator,
+    Zoom,
 }
 
-fn item(label: &str, command: impl Into<String>) -> Item {
-    Item::Command { label: label.into(), command: command.into(), key: None, checked: None, enabled: true }
+fn item(icon: &'static str, label: &str, command: impl Into<String>) -> Item {
+    Item::Command { label: label.into(), icon, key: "", command: command.into(), checked: None, enabled: true }
 }
 
-/// An item with a keyboard shortcut shown next to it: (key code, shift, ctrl).
-fn keyed(label: &str, command: &str, key: i32, shift: bool, ctrl: bool) -> Item {
-    Item::Command { label: label.into(), command: command.into(), key: Some((key, shift, ctrl)), checked: None, enabled: true }
+fn keyed(icon: &'static str, label: &str, command: &str, key: &'static str) -> Item {
+    Item::Command { label: label.into(), icon, key, command: command.into(), checked: None, enabled: true }
 }
 
-wrap_menu_model_delegate! {
-    struct MenuDelegate;
-
-    impl MenuModelDelegate {
-        fn execute_command(&self, _menu_model: Option<&mut MenuModel>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) {
-            let command = COMMANDS.with(|c| c.borrow().get((command_id - FIRST_ID) as usize).cloned());
-            if let Some(command) = command {
-                client::ui_task(move || browser::command(&command, None));
-            }
-        }
-    }
+fn check(icon: &'static str, label: &str, command: &str, on: bool) -> Item {
+    Item::Command { label: label.into(), icon, key: "", command: command.into(), checked: Some(on), enabled: true }
 }
 
 fn main_menu() -> Vec<Item> {
-    vec![
-        keyed("New tab", "new", 0x54, false, true),
-        keyed("New private tab", "private", 0x4E, true, true),
-        keyed("Reopen closed tab", "reopen", 0x54, true, true),
+    let (sidebar, bar, simple) = browser::with(|s| (s.sidebar_shown(), browser::bookmarks_bar_shown(), s.simple_mode()));
+    let mut items = vec![
+        keyed("plus", "New tab", "new", "Ctrl+T"),
+        keyed("mask", "New private tab", "private", "Ctrl+Shift+N"),
+        keyed("reopen", "Reopen closed tab", "reopen", "Ctrl+Shift+T"),
         Item::Separator,
-        keyed("History", "open history", 0x48, false, true),
-        keyed("Bookmarks", "open bookmarks", 0x4F, true, true),
-        keyed("Downloads", "open downloads", 0x4A, false, true),
+        Item::Zoom,
         Item::Separator,
-        keyed("Zoom in", "zoom-in", 0xBB, false, true),
-        keyed("Zoom out", "zoom-out", 0xBD, false, true),
-        keyed("Actual size", "zoom-reset", 0x30, false, true),
-        keyed("Full screen", "fullscreen", 0x7A, false, false),
+        keyed("history", "History", "open history", "Ctrl+H"),
+        keyed("star", "Bookmarks", "open bookmarks", "Ctrl+Shift+O"),
+        keyed("download", "Downloads", "open downloads", "Ctrl+J"),
         Item::Separator,
-        keyed("Find on page…", "find-open", 0x46, false, true),
-        keyed("Print…", "print", 0x50, false, true),
-        keyed("View page source", "view-source", 0x55, false, true),
-        keyed("Developer tools", "devtools", 0x7B, false, false),
+        keyed("search", "Find on page…", "find-open", "Ctrl+F"),
+        keyed("print", "Print…", "print", "Ctrl+P"),
+        keyed("source", "View page source", "view-source", "Ctrl+U"),
+        keyed("code", "Developer tools", "devtools", "F12"),
         Item::Separator,
-        item("Settings", "open settings"),
-    ]
+        check("layout", "Simple mode", "pref-toggle simple", simple),
+        check("sidebar", "Show sidebar", "pref-toggle sidebar", sidebar),
+        check("bookmarks-bar", "Show bookmarks bar", "pref-toggle bookmarksBar", bar),
+        Item::Separator,
+        item("settings", "Settings", "open settings"),
+    ];
+    if simple {
+        // Simple mode hides both; their switches come back with the full layout.
+        items.retain(|i| !matches!(i, Item::Command { command, .. } if command.ends_with("sidebar") || command.ends_with("bookmarksBar")));
+    }
+    items
 }
 
 fn tab_menu(id: u32) -> Vec<Item> {
@@ -69,18 +75,18 @@ fn tab_menu(id: u32) -> Vec<Item> {
         (t.is_some_and(|t| t.pinned), t.is_some_and(|t| t.muted))
     });
     vec![
-        item("New tab to the right", format!("new-right {id}")),
+        item("plus", "New tab to the right", format!("new-right {id}")),
         Item::Separator,
-        item("Reload", format!("reload-tab {id}")),
-        item("Duplicate", format!("duplicate {id}")),
-        item(if pinned { "Unpin" } else { "Pin" }, format!("pin {id}")),
-        item(if muted { "Unmute site" } else { "Mute site" }, format!("mute {id}")),
+        item("reload", "Reload", format!("reload-tab {id}")),
+        item("duplicate", "Duplicate", format!("duplicate {id}")),
+        item("pin", if pinned { "Unpin" } else { "Pin" }, format!("pin {id}")),
+        item(if muted { "sound" } else { "muted" }, if muted { "Unmute site" } else { "Mute site" }, format!("mute {id}")),
         Item::Separator,
-        item("Close", format!("close {id}")),
-        item("Close other tabs", format!("close-others {id}")),
-        item("Close tabs to the right", format!("close-right {id}")),
+        item("close", "Close", format!("close {id}")),
+        item("close-others", "Close other tabs", format!("close-others {id}")),
+        item("close-right", "Close tabs to the right", format!("close-right {id}")),
         Item::Separator,
-        keyed("Reopen closed tab", "reopen", 0x54, true, true),
+        keyed("reopen", "Reopen closed tab", "reopen", "Ctrl+Shift+T"),
     ]
 }
 
@@ -88,59 +94,195 @@ fn shield_menu(id: u32) -> Vec<Item> {
     let browser = browser::with(|s| s.tabs.iter().find(|t| t.id == id).map(|t| t.view.clone())).and_then(|v| v.browser());
     let url = browser.as_ref().and_then(|b| b.main_frame()).map(|f| client::owned(f.url())).unwrap_or_default();
     let Some(host) = shields::host_of(&url) else {
-        return vec![item("Shields settings…", "open settings")];
+        return vec![item("settings", "Shields settings…", "open settings")];
     };
     let site = shields::registrable_domain(&host);
     let blocked = browser.map(|b| shields::blocked_on_page(b.identifier())).unwrap_or(0);
-    let on = shields::enabled_for(&url);
     vec![
-        Item::Command { label: format!("Shields on for {site}"), command: "shields-toggle".into(), key: None, checked: Some(on), enabled: true },
+        check("shield", &format!("Shields on for {site}"), "shields-toggle", shields::enabled_for(&url)),
         Item::Command {
             label: format!("{blocked} ads and trackers blocked on this page"),
+            icon: "blocked",
+            key: "",
             command: String::new(),
-            key: None,
             checked: None,
             enabled: false,
         },
         Item::Separator,
-        item("Shields settings…", "open settings"),
+        item("settings", "Shields settings…", "open settings"),
     ]
 }
 
-/// Shows menu `kind` below the toolbar point (x, y). `target` is the tab it is about.
-pub fn show(kind: &str, x: i32, y: i32, target: u32) {
-    let items = match kind {
-        "tabmenu" => tab_menu(target),
-        "shieldmenu" => shield_menu(target),
-        _ => main_menu(),
-    };
-    let (Some(window), Some(toolbar)) = browser::with(|s| (s.window.clone(), s.toolbar.clone())) else { return };
-    let Some(model) = menu_model_create(Some(&mut MenuDelegate::new())) else { return };
+fn bookmark_menu(url: &str) -> Vec<Item> {
+    vec![
+        item("open", "Open", format!("go-url {url}")),
+        item("plus", "Open in new tab", format!("tab {url}")),
+        item("mask", "Open in private tab", format!("tab-private {url}")),
+        Item::Separator,
+        item("trash", "Remove bookmark", format!("bookmark-remove {url}")),
+    ]
+}
+
+fn site_menu(url: &str) -> Vec<Item> {
+    vec![
+        item("panel", "Open in side panel", format!("panel {url}")),
+        item("plus", "Open in new tab", format!("tab {url}")),
+        Item::Separator,
+        item("trash", "Remove from sidebar", format!("sidebar-remove {url}")),
+    ]
+}
+
+/// The items as menu.html wants them, the menu's height, and the commands by item index.
+fn to_page(items: Vec<Item>) -> (Value, i32, Vec<String>) {
     let mut commands = Vec::new();
+    let mut height = 2 * PADDING;
+    let list: Vec<Value> = items
+        .into_iter()
+        .map(|entry| match entry {
+            Item::Separator => {
+                height += SEPARATOR;
+                json!({ "type": "separator" })
+            }
+            Item::Zoom => {
+                height += ZOOM_ROW;
+                let zoom = browser::active_zoom();
+                json!({ "type": "zoom", "value": zoom })
+            }
+            Item::Command { label, icon, key, command, checked, enabled } => {
+                height += ITEM;
+                commands.push(command);
+                json!({ "type": "item", "index": commands.len() - 1, "label": label, "icon": icon, "key": key, "checked": checked, "enabled": enabled })
+            }
+        })
+        .collect();
+    (json!(list), height, commands)
+}
+
+/// Shows menu `kind` at `point` (window coordinates). `about` is the tab id, bookmark or site it is for.
+pub fn show(kind: &str, point: Point, about: &str, active_tab: u32) {
+    let tab = about.parse::<u32>().unwrap_or(active_tab);
+    let (items, align_right) = match kind {
+        "tabmenu" => (tab_menu(tab), false),
+        "shieldmenu" => (shield_menu(tab), true),
+        "bookmarkmenu" => (bookmark_menu(about), false),
+        "sitemenu" => (site_menu(about), false),
+        _ => (main_menu(), true),
+    };
+    let (list, height, commands) = to_page(items);
+    COMMANDS.with(|c| *c.borrow_mut() = commands);
+    cancel_context();
+    let bounds = Rect { x: point.x, y: point.y, width: WIDTH, height };
+    let key = if about.is_empty() { kind.to_string() } else { format!("{kind} {about}") };
+    browser::show_menu(&key, &list, bounds, align_right);
+}
+
+/// A page's right-click menu, as CEF built it (with Onyx's items from client.rs).
+pub enum ContextItem {
+    Command { id: i32, label: String, enabled: bool },
+    Separator,
+    Skip,
+}
+
+/// Icons for CEF's own menu items and Onyx's (client.rs MENU_*).
+fn context_icon(id: i32) -> &'static str {
+    match id {
+        100 => "back",
+        101 => "forward",
+        102 | 103 => "reload",
+        104 => "close",
+        110 => "undo",
+        111 => "redo",
+        112 => "cut",
+        113 => "copy",
+        114 | 115 => "paste",
+        116 => "trash",
+        117 => "select-all",
+        130 => "search",
+        131 => "print",
+        132 => "source",
+        206 => "book",
+        26500 => "code",
+        26501 => "plus",
+        26502 => "mask",
+        26503 => "search",
+        26504 => "image",
+        26505 => "link",
+        _ => "",
+    }
+}
+
+/// "&Back" -> "Back", "Fish && Chips" -> "Fish & Chips".
+fn clean_label(label: &str) -> String {
+    label.replace("&&", "\u{0}").replace('&', "").replace('\u{0}', "&")
+}
+
+/// Shows a page's right-click menu. False if Onyx can't place it (then CEF shows its own).
+pub fn show_context(browser: &Browser, point: Point, items: Vec<ContextItem>, callback: RunContextMenuCallback) -> bool {
+    let Some(point) = browser::point_in_window(browser, point.x, point.y) else { return false };
+    let mut entries: Vec<Item> = Vec::new();
     for entry in items {
         match entry {
-            Item::Separator => {
-                model.add_separator();
-            }
-            Item::Command { label, command, key, checked, enabled } => {
-                let id = FIRST_ID + commands.len() as i32;
-                let label = CefString::from(label.as_str());
-                if checked.is_some() { model.add_check_item(id, Some(&label)) } else { model.add_item(id, Some(&label)) };
-                if let Some(on) = checked {
-                    model.set_checked(id, on as i32);
-                }
-                if let Some((code, shift, ctrl)) = key {
-                    model.set_accelerator(id, code, shift as i32, ctrl as i32, 0);
-                }
-                model.set_enabled(id, enabled as i32);
-                commands.push(command);
-            }
+            // No separators at the start, end or twice in a row.
+            ContextItem::Separator if entries.last().is_some_and(|e| !matches!(e, Item::Separator)) => entries.push(Item::Separator),
+            ContextItem::Command { id, label, enabled } => entries.push(Item::Command {
+                label: clean_label(&label),
+                icon: context_icon(id),
+                key: "",
+                command: format!("ctx {id}"),
+                checked: None,
+                enabled,
+            }),
+            _ => {}
         }
     }
+    if matches!(entries.last(), Some(Item::Separator)) {
+        entries.pop();
+    }
+    if entries.is_empty() {
+        callback.cancel();
+        return true;
+    }
+    let (list, height, commands) = to_page(entries);
+    browser::hide_menu();
     COMMANDS.with(|c| *c.borrow_mut() = commands);
-    let mut point = Point { x, y };
-    toolbar.convert_point_to_screen(Some(&mut point));
-    let anchor = if kind == "tabmenu" { MenuAnchorPosition::TOPLEFT } else { MenuAnchorPosition::TOPRIGHT };
-    let mut model = model;
-    window.show_menu(Some(&mut model), Some(&point), anchor);
+    CONTEXT.with(|c| *c.borrow_mut() = Some(callback));
+    let bounds = Rect { x: point.x, y: point.y, width: WIDTH, height };
+    browser::show_menu("context", &list, bounds, false);
+    true
+}
+
+/// The user picked item `index` of the open menu.
+pub fn run(index: usize) {
+    let Some(command) = COMMANDS.with(|c| c.borrow().get(index).cloned()) else { return };
+    if let Some(id) = command.strip_prefix("ctx ").and_then(|id| id.parse::<i32>().ok()) {
+        if let Some(callback) = CONTEXT.with(|c| c.borrow_mut().take()) {
+            callback.cont(id, EventFlags::default());
+        }
+        return;
+    }
+    if !command.is_empty() {
+        client::ui_task(move || browser::command(&command, None));
+    }
+}
+
+/// The menu closed without a choice: a waiting page menu must hear that too.
+pub fn cancel_context() {
+    if let Some(callback) = CONTEXT.with(|c| c.borrow_mut().take()) {
+        callback.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_labels_and_sizes() {
+        assert_eq!(clean_label("&Back"), "Back");
+        assert_eq!(clean_label("Fish && Chips"), "Fish & Chips");
+        let (list, height, commands) = to_page(vec![item("plus", "A", "a"), Item::Separator, item("plus", "B", "b")]);
+        assert_eq!(height, 2 * PADDING + 2 * ITEM + SEPARATOR);
+        assert_eq!(commands, ["a", "b"]);
+        assert_eq!(list[2]["index"], 1);
+    }
 }

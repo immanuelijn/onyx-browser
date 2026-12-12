@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+fillIcons();
 const PRIVATE = new URLSearchParams(location.search).has('private');
 document.body.classList.toggle('private', PRIVATE);
 if (PRIVATE) document.title = 'Private Tab';
@@ -112,36 +113,39 @@ $('searchForm').onsubmit = (e) => {
   if (q) location.href = (SEARCH_ENGINES[loadPrefs().search] || SEARCH_ENGINES.ddg).url(q);
 };
 
-// ---------- Shortcuts: letter tiles, so the new tab page contacts no website ----------
-const MAX_SHORTCUTS = 10;
+// ---------- Speed dial and suggestions. Icons were saved by Onyx while you browsed, so this page
+// contacts no website; sites without a saved icon get a letter tile. ----------
+const MAX_SHORTCUTS = 12;
 const loadShortcuts = () => loadList('onyx-shortcuts');
 const saveShortcuts = (list) => localStorage.setItem('onyx-shortcuts', JSON.stringify(list));
 let topSites = [];
+let icons = {};
 
-/** Normalizes typed input to an http(s) URL, or null if it isn't one. */
-function toWebUrl(input) {
-  const text = input.trim();
-  if (!text || /\s/.test(text)) return null;
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
-    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.') ? url.href : null;
-  } catch { return null; }
-}
-
-function tile(name, url, onRemove) {
+function tile(name, url, onRemove, extraClass = '') {
   const a = document.createElement('a');
-  a.className = 'site';
+  a.className = `site ${extraClass}`;
   a.href = url;
   a.title = url;
-  a.innerHTML = '<span class="tile glass"><span class="letter"></span></span><span class="name"></span>';
-  a.querySelector('.letter').textContent = (name || '?').trim()[0].toUpperCase();
-  a.querySelector('.letter').style.background = letterColor(name);
+  a.innerHTML = '<span class="tile glass"></span><span class="name"></span>';
+  const icon = !loadPrefs().simple && icons[siteName(url)];
+  if (icon) {
+    const img = document.createElement('img');
+    img.src = icon;
+    img.alt = '';
+    a.querySelector('.tile').append(img);
+  } else {
+    const letter = document.createElement('span');
+    letter.className = 'letter';
+    letter.textContent = (name || '?').trim()[0].toUpperCase();
+    letter.style.background = letterColor(name);
+    a.querySelector('.tile').append(letter);
+  }
   a.querySelector('.name').textContent = name;
   if (onRemove) {
     const remove = document.createElement('button');
     remove.className = 'remove glass';
-    remove.ariaLabel = 'Remove shortcut';
-    remove.innerHTML = '<svg viewBox="0 0 16 16"><path d="M5 5l6 6M11 5l-6 6"/></svg>';
+    remove.title = remove.ariaLabel = 'Remove from speed dial';
+    remove.innerHTML = onyxIcon('close', 13);
     remove.onclick = (e) => { e.preventDefault(); onRemove(); };
     a.append(remove);
   }
@@ -150,14 +154,21 @@ function tile(name, url, onRemove) {
 
 function renderShortcuts() {
   const box = $('shortcuts');
-  const mode = loadPrefs().shortcuts;
+  const prefs = loadPrefs();
+  const mode = prefs.shortcuts;
   box.replaceChildren();
-  box.hidden = mode === 'off';
+  $('dial').hidden = mode === 'off';
+  const mine = loadShortcuts();
+  // Suggestions: most visited sites that aren't in the speed dial already.
+  const inDial = new Set((mode === 'top' ? topSites.map((s) => s.url) : mine.map((s) => s.url)).map(siteName));
+  const suggested = topSites.filter((s) => !inDial.has(s.site)).slice(0, 6);
+  $('suggestions').hidden = !prefs.suggestions || mode === 'top' || !suggested.length;
+  $('suggested').replaceChildren(...suggested.map((s) => tile(s.title && s.title.length < 28 ? s.title : s.site, s.url, null, 'suggest')));
   if (mode === 'top') {
     for (const s of topSites) box.append(tile(s.site, s.url));
     return;
   }
-  loadShortcuts().forEach((s, i) => {
+  mine.forEach((s, i) => {
     box.append(tile(s.name, s.url, () => {
       const list = loadShortcuts();
       list.splice(i, 1);
@@ -165,14 +176,20 @@ function renderShortcuts() {
       renderShortcuts();
     }));
   });
-  if (loadShortcuts().length < MAX_SHORTCUTS) {
+  if (mine.length < MAX_SHORTCUTS) {
     const add = document.createElement('button');
     add.className = 'site add';
     add.style.cssText = 'border:0;background:none;padding:0;font-family:inherit;color:inherit;cursor:pointer';
-    add.innerHTML = '<span class="tile glass">+</span><span class="name">Add</span>';
+    add.innerHTML = `<span class="tile glass">${onyxIcon('plus', 26)}</span><span class="name">${loadPrefs().simple ? 'Add' : 'Add a site'}</span>`;
     add.onclick = () => openAdd(add);
     box.append(add);
   }
+}
+
+/** Asks the browser for the saved icons of every site on the page. */
+function loadIcons() {
+  const sites = [...loadShortcuts().map((s) => siteName(s.url)), ...topSites.map((s) => s.site)];
+  if (sites.length && !PRIVATE) onyxSend('data', `icons ${[...new Set(sites)].join(',')}`);
 }
 
 function openAdd(anchor) {
@@ -194,6 +211,7 @@ $('addPanel').onsubmit = (e) => {
   saveShortcuts([...loadShortcuts(), { name, url }].slice(0, MAX_SHORTCUTS));
   $('addPanel').classList.remove('open');
   renderShortcuts();
+  loadIcons();
 };
 
 // ---------- Shields stats (Brave-style). Bandwidth and time are estimates per blocked request. ----------
@@ -214,12 +232,15 @@ function showStats(blocked) {
 
 window.onyxReceive = (kind, data) => {
   if (kind === 'stats') showStats(data.blocked);
-  if (kind === 'topsites') { topSites = data; renderShortcuts(); }
+  if (kind === 'topsites') { topSites = data; renderShortcuts(); loadIcons(); }
+  if (kind === 'icons') { icons = data; renderShortcuts(); }
 };
+$('hideSuggestions').onclick = () => { setPref('suggestions', false); render(); };
 
 // ---------- Everything that follows the preferences ----------
 function render() {
   const prefs = loadPrefs();
+  document.body.classList.toggle('simple', prefs.simple && !PRIVATE);
   $('stats').hidden = !prefs.stats;
   $('clock').hidden = !prefs.clock;
   $('greeting').hidden = !prefs.greeting;
@@ -236,7 +257,8 @@ function render() {
   applyBackground();
   renderShortcuts();
   tick();
-  if (prefs.shortcuts === 'top' && !PRIVATE) onyxSend('data', 'topsites');
+  if ((prefs.shortcuts === 'top' || prefs.suggestions) && !PRIVATE) onyxSend('data', 'topsites');
+  loadIcons();
 }
 addEventListener('storage', render); // changed in another tab or in Settings
 
@@ -247,5 +269,4 @@ if (!PRIVATE) {
   setInterval(() => { if (!document.hidden) onyxSend('data', 'stats'); }, 5000);
 }
 
-console.assert(toWebUrl('example.com') === 'https://example.com/' && toWebUrl('javascript:alert(1)') === null && toWebUrl('hello world') === null);
 console.assert(formatTime(30000) === '30 s' && formatTime(90000) === '1.5 min' && formatTime(7200000) === '2.0 h');

@@ -9,7 +9,8 @@ const PREF_DEFAULTS = {
   gpc: true, strip: true, youtube: true, off: [],
   accent: '#0a84ff',
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
-  shortcuts: 'mine', motion: false, dim: 30, blur: 0,
+  shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
+  sidebar: true, bookmarksBar: true, simple: false,
 };
 
 const SEARCH_ENGINES = {
@@ -55,6 +56,20 @@ function loadList(key) {
 const loadBookmarks = () => loadList('onyx-bookmarks');
 const saveBookmarks = (list) => localStorage.setItem('onyx-bookmarks', JSON.stringify(list));
 
+/** Sites in the sidebar, opened in the side panel: [{ url, name }]. */
+const loadSidebarSites = () => loadList('onyx-sidebar-sites');
+const saveSidebarSites = (list) => localStorage.setItem('onyx-sidebar-sites', JSON.stringify(list));
+
+/** Normalizes typed input to an http(s) URL, or null if it isn't one. */
+function toWebUrl(input) {
+  const text = input.trim();
+  if (!text || /\s/.test(text)) return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.') ? url.href : null;
+  } catch { return null; }
+}
+
 function applyAccent() {
   const accent = loadPrefs().accent;
   // Only accept a plain hex color: this value ends up in CSS.
@@ -82,4 +97,5 @@ function formatBytes(n) {
   return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
+console.assert(toWebUrl('example.com') === 'https://example.com/' && toWebUrl('javascript:alert(1)') === null && toWebUrl('hello world') === null);
 console.assert(formatBytes(1536) === '1.5 KB' && formatBytes(0) === '0 B' && siteName('https://www.a.com/x') === 'a.com');

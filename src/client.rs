@@ -1,12 +1,12 @@
 //! CEF callbacks for Onyx's toolbar and web pages, plus the window/view delegates.
 
-use crate::{app, browser, renderer, shields, store};
+use crate::{app, browser, menus, renderer, shields, store};
 use cef::*;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI32, Ordering}};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// Onyx's own toolbar page.
+    /// Onyx's own window parts: toolbar, sidebar and menus.
     Toolbar,
     /// Web pages: tabs, popups and DevTools.
     Content,
@@ -23,6 +23,7 @@ const MENU_LINK_TAB: i32 = 26501;
 const MENU_LINK_PRIVATE: i32 = 26502;
 const MENU_SEARCH: i32 = 26503;
 const MENU_IMAGE_TAB: i32 = 26504;
+const MENU_COPY_LINK: i32 = 26505;
 
 // Key codes and modifier flags as CEF reports them (Windows virtual-key codes).
 const SHIFT: u32 = 1 << 1;
@@ -111,6 +112,29 @@ wrap_client! {
         fn find_handler(&self) -> Option<FindHandler> {
             (self.kind == Kind::Content).then(OnyxFindHandler::new)
         }
+
+        /// A page's frame started or stopped making sound (see renderer.rs).
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(frame), Some(message)) = (browser, frame, message) else { return 0 };
+            if owned(message.name()) != renderer::AUDIO_MESSAGE {
+                return 0;
+            }
+            let audible = message.argument_list().is_some_and(|a| a.bool(0) != 0);
+            let frame_id = owned(frame.identifier());
+            browser::update_tab(browser, |t| {
+                t.audible.retain(|f| *f != frame_id);
+                if audible {
+                    t.audible.push(frame_id);
+                }
+            });
+            1
+        }
     }
 }
 
@@ -151,9 +175,9 @@ wrap_display_handler! {
 
         fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
             let icon = icon_urls.and_then(first_string).unwrap_or_default();
-            if let Some(browser) = browser {
-                browser::update_tab(browser, |t| t.favicon = icon);
-            }
+            let Some(browser) = browser else { return };
+            save_icon(browser, &icon);
+            browser::update_tab(browser, |t| t.favicon = icon);
         }
 
         /// Onyx's own pages talk to the browser with `console.log("onyx:<command> <argument>")`.
@@ -266,8 +290,14 @@ wrap_load_handler! {
         }
 
         // Shields, on-page part: hide ads that come from the site itself and run filter-list scriptlets.
-        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             let Some(frame) = frame else { return };
+            if frame.is_main() != 0 {
+                // A new page: the old one's sound stopped with it (its last report may never arrive).
+                if let Some(browser) = browser {
+                    browser::update_tab(browser, |t| t.audible.clear());
+                }
+            }
             let url = owned(frame.url());
             let Some((setup, scriptlets)) = shields::page_scripts(&url, frame.is_main() != 0) else { return };
             let source = CefString::from(url.as_str());
@@ -374,12 +404,12 @@ wrap_drag_handler! {
         /// Lets the empty parts of the toolbar move the window (CSS `-webkit-app-region: drag`).
         fn on_draggable_regions_changed(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             regions: Option<&[DraggableRegion]>,
         ) {
-            if let Some(window) = browser::with(|s| s.window.clone()) {
-                window.set_draggable_regions(regions);
+            if let Some(browser) = browser {
+                browser::set_drag_regions(browser, regions.unwrap_or_default());
             }
         }
     }
@@ -609,6 +639,7 @@ wrap_context_menu_handler! {
             if !owned(params.link_url()).is_empty() {
                 add(MENU_LINK_TAB, "Open link in new tab");
                 add(MENU_LINK_PRIVATE, "Open link in private tab");
+                add(MENU_COPY_LINK, "Copy link address");
             }
             if params.media_type() == ContextMenuMediaType::IMAGE && owned(params.source_url()).starts_with("http") {
                 add(MENU_IMAGE_TAB, "Open image in new tab");
@@ -621,6 +652,32 @@ wrap_context_menu_handler! {
                 add(MENU_SEARCH, &format!("Search {} for “{short}{more}”", browser::search_name(&engine)));
             }
             add(MENU_INSPECT, "Inspect");
+        }
+
+        /// Onyx draws the menu itself (menus.rs), with icons and its own look.
+        fn run_context_menu(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(params), Some(model), Some(callback)) = (browser, params, model, callback) else { return 0 };
+            let items: Vec<menus::ContextItem> = (0..model.count())
+                .filter(|i| model.is_visible_at(*i) != 0)
+                .map(|i| match model.type_at(i) {
+                    MenuItemType::SEPARATOR => menus::ContextItem::Separator,
+                    MenuItemType::SUBMENU => menus::ContextItem::Skip,
+                    _ => menus::ContextItem::Command {
+                        id: model.command_id_at(i),
+                        label: owned(model.label_at(i)),
+                        enabled: model.is_enabled_at(i) != 0,
+                    },
+                })
+                .collect();
+            let point = Point { x: params.xcoord(), y: params.ycoord() };
+            menus::show_context(browser, point, items, callback.clone()) as _
         }
 
         fn on_context_menu_command(
@@ -639,6 +696,11 @@ wrap_context_menu_handler! {
                 MENU_LINK_TAB => open(owned(params.link_url()), private),
                 MENU_LINK_PRIVATE => open(owned(params.link_url()), true),
                 MENU_IMAGE_TAB => open(owned(params.source_url()), private),
+                MENU_COPY_LINK => {
+                    // CEF has no clipboard call: copy through a hidden field in Onyx's toolbar.
+                    let link = owned(params.link_url());
+                    ui_task(move || browser::copy_text(&link));
+                }
                 MENU_SEARCH => {
                     let engine = browser::with(|s| s.search_engine());
                     let url = browser::search_url(&engine, owned(params.selection_text()).trim());
@@ -672,11 +734,19 @@ wrap_find_handler! {
 // ---------- Views delegates ----------
 
 wrap_browser_view_delegate! {
+// `menu`: the menu view, which closes when focus goes anywhere else.
     pub struct OnyxBrowserViewDelegate {
         devtools: bool,
+        menu: bool,
     }
 
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_blur(&self, _view: Option<&mut View>) {
+            if self.menu {
+                ui_task(browser::menu_lost_focus);
+            }
+        }
+    }
 
     impl BrowserViewDelegate {
         fn on_popup_browser_view_created(
@@ -709,7 +779,7 @@ wrap_browser_view_delegate! {
             _client: Option<&mut Client>,
             is_devtools: ::std::os::raw::c_int,
         ) -> Option<BrowserViewDelegate> {
-            Some(OnyxBrowserViewDelegate::new(is_devtools != 0))
+            Some(OnyxBrowserViewDelegate::new(is_devtools != 0, false))
         }
 
         fn browser_runtime_style(&self) -> RuntimeStyle {
@@ -811,20 +881,51 @@ wrap_window_delegate! {
     }
 }
 
-// A panel with a fixed height (the toolbar area).
+// A panel with a set height (toolbar) or width (sidebar, side panel), which can change.
 wrap_panel_delegate! {
-    pub struct FixedHeightPanel {
-        height: i32,
+    pub struct SizedPanel {
+        size: &'static AtomicI32,
+        vertical: bool,
     }
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            // Width 1, not 0: CEF ignores an "empty" size. The layout stretches the width anyway.
-            Size { width: 1, height: self.height }
+            // 1, not 0: CEF ignores an "empty" size. The layout stretches the other side anyway.
+            let size = self.size.load(Ordering::Relaxed);
+            if self.vertical { Size { width: size, height: 1 } } else { Size { width: 1, height: size } }
         }
     }
 
     impl PanelDelegate {}
+}
+
+/// Keeps the site's icon for the new tab page, sidebar and bookmarks bar (normal tabs only).
+fn save_icon(browser: &Browser, icon_url: &str) {
+    if !icon_url.starts_with("http") || browser::is_private(browser) || browser::tab_id(browser).is_none() {
+        return;
+    }
+    let page = browser.main_frame().map(|f| owned(f.url())).unwrap_or_default();
+    let Some(site) = store::site_of(&page).filter(|s| !store::has_icon(s)) else { return };
+    if let Some(host) = browser.host() {
+        host.download_image(Some(&CefString::from(icon_url)), 1, 64, 0, Some(&mut IconDownload::new(site)));
+    }
+}
+
+wrap_download_image_callback! {
+    struct IconDownload {
+        site: String,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: ::std::os::raw::c_int, image: Option<&mut Image>) {
+            let (mut width, mut height) = (0, 0);
+            let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut width), Some(&mut height))) else { return };
+            let mut bytes = vec![0u8; png.size()];
+            if png.size() > 0 && png.size() < 200_000 && png.data(Some(&mut bytes), 0) == bytes.len() {
+                store::set_icon(&self.site, &bytes);
+            }
+        }
+    }
 }
 
 /// A page reported the class and id names it uses: hide the ones generic ad rules match.

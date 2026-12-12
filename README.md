@@ -10,13 +10,25 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.4.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.5.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src=".github/assets/showcase.png" alt="Onyx's new tab page with Shields stats, a clock, a search box and shortcuts" width="100%">
+  <img src=".github/assets/showcase.png" alt="Onyx's new tab page with a sidebar, bookmarks bar, Shields stats and a speed dial with site icons" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/panel.png" alt="History open in a side panel next to the page" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/menu.png" alt="Onyx's main menu with icons and zoom controls" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/simple.png" alt="Simple mode: the classic new tab with a clock, search box and letter shortcuts" width="100%">
 </p>
 
 <p align="center">
@@ -37,7 +49,7 @@
 
 ## Install
 
-1. Download **[Onyx-Setup-0.4.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.4.0.exe)** (190 MB) and run it.
+1. Download **[Onyx-Setup-0.5.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.5.0.exe)** (190 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
 
 Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates Onyx and keeps your logins.
@@ -70,13 +82,17 @@ Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu 
 |---|---|
 | **Search engines** | DuckDuckGo (default), Brave Search, Startpage, Mojeek or Ecosia. Never Google. |
 | **Address bar** | Autocompletes sites you've visited. Shows "Not secure" on http pages. |
-| **Tabs** | Drag to reorder, pin, mute, duplicate, close others or close to the right (right-click a tab). Muted tabs show a speaker button to unmute. |
+| **Tabs** | Drag to reorder, pin, mute, duplicate, close others or close to the right (right-click a tab). |
+| **Sound indicator** | Tabs playing audio show a speaker; click it to mute. Works for video, audio and Web Audio. |
+| **Sidebar** | Home, bookmarks, history, downloads, your own pinned sites, private tab and settings. Bookmarks, history and downloads open in a side panel next to the page. |
+| **Bookmarks bar** | Your bookmarks with their site icons under the address bar. Hide it from the ⋯ menu or Settings. |
+| **Menus** | Onyx's own main, tab, Shields and bookmark menus with icons and zoom controls. |
 | **Reopen closed tab** | Ctrl+Shift+T brings back the last closed tab. |
 | **Session restore** | Start with the new tab page or with the tabs from last time. |
 | **Find in page** | Ctrl+F, with a match counter. F3 / Shift+F3 for next and previous. |
 | **Zoom** | Ctrl+= / Ctrl+- / Ctrl+0. A chip shows the zoom level and resets it. |
 | **Full screen** | F11 hides the toolbar. |
-| **Right-click** | Open link in a new or private tab, open image in a new tab, search the selection. |
+| **Right-click** | Onyx-styled menu: open link in a new or private tab, copy link address, open image in a new tab, search the selection. |
 | **Popups** | Links that open new windows open as tabs next to the page that opened them. |
 | **Window** | Remembers its size and whether it was maximized. |
 | **DevTools** | F12, Ctrl+Shift+I, View source (Ctrl+U), or right-click → Inspect. |
@@ -86,7 +102,8 @@ Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu 
 |  |  |
 |---|---|
 | **New tab** | Ten wave wallpapers or your own photo, with dim and blur sliders. Moving waves, a greeting, a 12/24-hour clock with optional seconds, accent colors, and switches for the search box, stats and shortcuts. |
-| **Shortcuts** | Your own letter tiles or your most-visited sites. The new tab page contacts no website. |
+| **Speed dial** | Up to 12 sites with their real icons, plus a Suggestions row from sites you visit. Icons are saved from the site's own favicon when you visit it, so the new tab page contacts no website. Clear them in Settings. |
+| **Simple mode** | One switch in Settings → Appearance (or the ⋯ menu) brings back the classic layout: no sidebar or bookmarks bar, a big clock and letter shortcuts. |
 | **History** | `onyx://history`, grouped by day, searchable, with delete and clear all. |
 | **Bookmarks** | Ctrl+D or the star. Listed at `onyx://bookmarks`. |
 | **Downloads** | `onyx://downloads` with progress and Show in folder. Files go to your Downloads folder, never overwriting an existing file. |
@@ -123,13 +140,15 @@ src/
   app.rs        startup, CEF settings, privacy preferences, profile migration
   browser.rs    window layout, tabs, session, commands from Onyx's pages
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
-  menus.rs      native main, tab and Shields menus
-  renderer.rs   scripts that run before page scripts (GPC, YouTube)
+  menus.rs      main, tab, Shields, bookmark and right-click menus
+  renderer.rs   scripts that run before page scripts (GPC, YouTube, sound)
+  audio.js      reports when a page plays sound, for the tab speaker
   shields.rs    blocking, link cleaning, per-site settings, lookalike detection
-  store.rs      history, window size and stats files in the profile
+  store.rs      history, window size, stats and site icon files in the profile
   youtube.js    Onyx's YouTube ad remover
-ui/             Onyx's own pages: toolbar, new tab, history/bookmarks/downloads,
-                settings, warning, wallpapers, icon, filter lists
+ui/             Onyx's own pages: toolbar, sidebar, menu, new tab,
+                history/bookmarks/downloads, settings, warning, icons.js,
+                wallpapers, filter lists
 tools/          update-lists.py: refreshes the bundled filter lists
 setup/          install.ps1 and Install-Onyx.cmd
 installer/      Onyx-Setup.exe: one file with Onyx inside
@@ -157,7 +176,7 @@ To refresh the filter lists before a release, run `python3 tools/update-lists.py
 
 ## Not there yet
 
-Filter-list auto-updates (lists update with each release) · A sound indicator on tabs playing audio · Chrome Web Store extensions · Sync between PCs · Importing bookmarks from other browsers
+Filter-list auto-updates (lists update with each release) · Chrome Web Store extensions · Sync between PCs · Importing bookmarks from other browsers
 
 ## Credits
 

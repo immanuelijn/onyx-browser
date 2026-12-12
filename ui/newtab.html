@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="onyx.css">
 <style>
   html { background: #000; }
-  body { min-height: 100vh; overflow: hidden; display: grid; place-items: center; animation: fade .5s var(--ease) both; }
+  html, body { height: 100%; }
+  body { overflow: hidden auto; animation: fade .5s var(--ease) both; }
   .light body { color: #1d1d1f; }
 
   /* Wallpaper layer: waves or the user's photo, with optional blur, dim and slow motion. */
@@ -16,12 +17,13 @@
   body.photo #bg::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,var(--dim, .3)); }
   body.motion:not(.photo) #bg { background-size: 125% 125%; animation: drift 48s ease-in-out infinite alternate; }
 
-  main { position: relative; width: min(720px, calc(100vw - 48px)); display: grid; gap: 30px; justify-items: center; margin-top: -6vh; animation: rise .45s var(--ease) both; }
+  main { position: relative; width: min(1000px, calc(100vw - 48px)); margin: 0 auto; padding: max(28px, 7vh) 0 56px; display: grid; gap: 26px; justify-items: center; animation: rise .45s var(--ease) both; }
+  form.searchbox { max-width: 640px; }
 
   .clock { text-align: center; text-shadow: 0 2px 30px rgba(0,0,0,.25); }
   #greeting { font-size: 17px; font-weight: 500; opacity: .8; margin-bottom: 8px; }
-  #time { font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Inter Display", sans-serif; font-size: 96px; font-weight: 600; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
-  #date { font-size: 18px; font-weight: 500; margin-top: 10px; opacity: .78; }
+  #time { font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Inter Display", sans-serif; font-size: 76px; font-weight: 600; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
+  #date { font-size: 17px; font-weight: 500; margin-top: 8px; opacity: .78; }
   .light .clock { text-shadow: none; }
 
   form.searchbox { width: 100%; position: relative; }
@@ -33,23 +35,35 @@
   .search:focus { outline: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent), 0 16px 50px rgba(0,0,0,.35); }
   form.searchbox svg { position: absolute; left: 20px; top: 19px; width: 18px; height: 18px; opacity: .7; }
 
-  .shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
-  .site { position: relative; width: 84px; display: grid; justify-items: center; gap: 9px; color: inherit; text-decoration: none; font-size: 12.5px; }
+  /* Speed dial: big cards with the site's icon, name below. */
+  .dial { width: 100%; display: grid; gap: 12px; justify-items: center; }
+  .dial-head { width: 100%; max-width: 972px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; opacity: .85; text-shadow: 0 1px 8px rgba(0,0,0,.3); }
+  .dial-head .ico { width: 15px; height: 15px; }
+  .dial-head .grow { flex: 1; }
+  .dial-head button { border: 0; background: none; color: inherit; opacity: .7; padding: 4px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; }
+  .dial-head button:hover { opacity: 1; background: rgba(255,255,255,.1); }
+  .shortcuts { display: grid; grid-template-columns: repeat(auto-fill, 150px); justify-content: center; gap: 22px 12px; width: 100%; max-width: 996px; }
+  .site { position: relative; width: 150px; display: grid; justify-items: center; gap: 8px; color: inherit; text-decoration: none; font-size: 12.5px; }
   .site .tile {
-    width: 62px; height: 62px; border-radius: 18px; display: grid; place-items: center;
-    font-size: 26px; font-weight: 600; transition: transform .18s var(--ease), background .18s;
+    width: 150px; height: 94px; border-radius: 18px; display: grid; place-items: center;
+    font-size: 26px; font-weight: 600; transition: transform .18s var(--ease), background .18s, box-shadow .18s;
   }
-  .site:hover .tile { transform: translateY(-2px) scale(1.04); }
-  .site:active .tile { transform: scale(.96); }
-  .site .letter { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 19px; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
-  .site .name { max-width: 84px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .85; text-shadow: 0 1px 8px rgba(0,0,0,.3); }
+  .site:hover .tile { transform: translateY(-3px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2), 0 16px 40px rgba(0,0,0,.4); }
+  .site:active .tile { transform: scale(.97); }
+  /* A light backing keeps dark logos (GitHub, X...) visible on the dark cards. */
+  .site .tile img { width: 48px; height: 48px; padding: 8px; border-radius: 13px; background: #f5f5f7; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .site .letter { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #fff; font-size: 21px; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+  .site .name { max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .88; text-shadow: 0 1px 8px rgba(0,0,0,.35); }
   .light .site .name { text-shadow: none; }
   .site .remove {
-    position: absolute; right: 6px; top: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0;
+    position: absolute; right: -7px; top: -7px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0;
     display: grid; place-items: center; color: inherit; opacity: 0; transform: scale(.8); transition: opacity .15s, transform .15s; cursor: pointer;
   }
   .site:hover .remove { opacity: 1; transform: none; }
-  .add .tile { font-size: 28px; font-weight: 300; opacity: .8; }
+  .add .tile { opacity: .75; }
+  .add .tile .ico { width: 26px; height: 26px; stroke-width: 1.4; }
+  .add:hover .tile { opacity: 1; }
+  .suggest .tile { height: 78px; }
 
   /* Shields stats, top left */
   .stats { position: fixed; left: 22px; top: 18px; padding: 14px 18px 16px; border-radius: 20px; z-index: 2; animation: rise .45s var(--ease) both; }
@@ -61,6 +75,26 @@
   .light .stat:nth-child(1) b { color: #d0531f; } .light .stat:nth-child(2) b { color: #0a72c2; } .light .stat:nth-child(3) b { color: #1d1d1f; }
   .stat span { display: block; margin-top: 4px; font-size: 11.5px; opacity: .7; max-width: 92px; line-height: 1.25; }
 
+  /* Simple mode: the classic page. Clock, search and small glass letter shortcuts, centered. */
+  body.simple .stats, body.simple #openSettings, body.simple #greeting, body.simple #suggestions, body.simple .shield-note { display: none !important; }
+  body.simple main { width: min(720px, calc(100vw - 48px)); min-height: 100%; align-content: center; gap: 30px; padding: 24px 0 6vh; }
+  body.simple #time { font-size: 96px; }
+  body.simple #date { font-size: 18px; margin-top: 10px; }
+  body.simple form.searchbox { max-width: none; }
+  body.simple .shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+  body.simple .site { width: 84px; gap: 9px; }
+  body.simple .site .tile { width: 62px; height: 62px; }
+  body.simple .site:hover .tile { transform: translateY(-2px) scale(1.04); box-shadow: none; }
+  body.simple .site .letter { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; }
+  body.simple .site .name { max-width: 84px; }
+  body.simple .site .remove { right: 6px; top: -6px; width: 22px; height: 22px; }
+  body.simple .add .tile .ico { width: 20px; height: 20px; }
+
+  /* Narrow (side panel open, small window): the stats card sits above the clock instead of beside it. */
+  @media (max-width: 1150px) {
+    body:not(.simple) .stats { position: relative; left: auto; top: auto; width: fit-content; margin: 64px auto -8px; }
+    body:not(.simple) main { padding-top: 22px; }
+  }
   .chips { position: fixed; right: 22px; top: 18px; display: flex; gap: 8px; z-index: 2; }
   .chip { height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 500; color: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: transform .15s var(--ease); }
   .chip.round { width: 36px; padding: 0; justify-content: center; }
@@ -75,7 +109,9 @@
     transition: opacity .2s var(--ease), transform .2s var(--ease);
   }
   .panel.open { opacity: 1; transform: none; pointer-events: auto; }
-  .panel h2 { margin: 18px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
+  .panel h2 .ico, .btn .ico, .link .ico { width: 14px; height: 14px; }
+  .btn, .link { display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .panel h2 { display: flex; align-items: center; gap: 7px; margin: 18px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
   .panel h2:first-child { margin-top: 0; }
   .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
   .swatch { aspect-ratio: 1; border-radius: 12px; border: 0; padding: 0; background: center / cover; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); transition: transform .15s var(--ease), box-shadow .15s; }
@@ -117,7 +153,8 @@
   .private-card h1 svg { width: 30px; height: 30px; fill: #c9a8ff; stroke: none; }
   .private-card p { margin: 0 0 8px; line-height: 1.5; opacity: .8; font-size: 14.5px; }
   body.private .private-card { display: block; }
-  body.private .stats, body.private .chips, body.private .shortcuts, body.private .clock { display: none !important; }
+  body.private .stats, body.private .chips, body.private .dial, body.private .clock { display: none !important; }
+  body.private main { min-height: 100%; align-content: center; padding: 24px 0; }
 
   [hidden] { display: none !important; }
   svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -155,45 +192,52 @@
       <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
       <input class="search glass" id="search" type="search" autocomplete="off">
     </form>
-    <div class="shortcuts" id="shortcuts"></div>
+    <section class="dial" id="dial" aria-label="Speed dial">
+      <div class="shortcuts" id="shortcuts"></div>
+    </section>
+    <section class="dial" id="suggestions" aria-label="Suggestions">
+      <div class="dial-head"><i data-icon="history" data-size="15"></i>Suggestions<span class="grow"></span><button id="hideSuggestions" title="Hide suggestions" aria-label="Hide suggestions"><i data-icon="close" data-size="14"></i></button></div>
+      <div class="shortcuts" id="suggested"></div>
+    </section>
   </main>
 
   <div class="shield-note" id="shieldNote"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/></svg>Onyx Shields are blocking ads and trackers</div>
 
   <section class="panel glass" id="panel" aria-label="Customize">
-    <h2>Wallpaper</h2>
+    <h2><i data-icon="image" data-size="14"></i>Wallpaper</h2>
     <div class="swatches" id="swatches"></div>
     <div class="row">
-      <button class="btn" id="photo">Use a photo…</button>
-      <button class="btn" id="nophoto">Remove photo</button>
+      <button class="btn" id="photo"><i data-icon="image" data-size="14"></i>Use a photo…</button>
+      <button class="btn" id="nophoto"><i data-icon="trash" data-size="14"></i>Remove photo</button>
     </div>
     <label class="option photo-only">Darken photo<input type="range" id="dim" min="0" max="80" step="5"></label>
     <label class="option photo-only">Blur photo<input type="range" id="blur" min="0" max="30" step="2"></label>
     <label class="option">Slowly moving waves<input type="checkbox" class="switch" data-pref="motion"></label>
 
-    <h2>Accent color</h2>
+    <h2><i data-icon="palette" data-size="14"></i>Accent color</h2>
     <div class="accents" id="accents"></div>
 
-    <h2>Show on this page</h2>
+    <h2><i data-icon="layout" data-size="14"></i>Show on this page</h2>
     <label class="option">Shields stats<input type="checkbox" class="switch" data-pref="stats"></label>
     <label class="option">Clock<input type="checkbox" class="switch" data-pref="clock"></label>
     <label class="option sub">24-hour time<input type="checkbox" class="switch" data-pref="clock24"></label>
     <label class="option sub">Seconds<input type="checkbox" class="switch" data-pref="seconds"></label>
     <label class="option">Greeting<input type="checkbox" class="switch" data-pref="greeting"></label>
     <label class="option">Search box<input type="checkbox" class="switch" data-pref="searchBox"></label>
-    <label class="option">Shortcuts
+    <label class="option">Speed dial
       <select id="shortcutMode">
-        <option value="mine">My shortcuts</option>
+        <option value="mine">My sites</option>
         <option value="top">Most visited sites</option>
         <option value="off">Hidden</option>
       </select>
     </label>
+    <label class="option">Suggestions (most visited)<input type="checkbox" class="switch" data-pref="suggestions"></label>
     <label class="option">Search with<select id="engine"></select></label>
-    <button class="link" id="allSettings">All settings</button>
+    <button class="link" id="allSettings"><i data-icon="settings" data-size="14"></i>All settings</button>
   </section>
 
   <form class="panel glass" id="addPanel" aria-label="Add shortcut">
-    <h2>Add shortcut</h2>
+    <h2><i data-icon="plus" data-size="14"></i>Add to speed dial</h2>
     <input class="field" id="addName" placeholder="Name" maxlength="40" autocomplete="off">
     <input class="field" id="addUrl" placeholder="Address, like example.com" autocomplete="off" spellcheck="false">
     <div class="row"><button class="btn" type="button" id="addCancel">Cancel</button><button class="btn primary" type="submit">Add</button></div>
@@ -201,6 +245,7 @@
 
   <input type="file" id="file" accept="image/*" hidden>
   <script src="onyx.js"></script>
+  <script src="icons.js"></script>
   <script src="waves.js"></script>
   <script src="newtab.js"></script>
 </body>

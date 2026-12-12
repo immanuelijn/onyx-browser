@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onyx sidebar</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  html, body { height: 100%; overflow: hidden; user-select: none; }
+  body {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 10px;
+    background: linear-gradient(180deg, #0c0c0e 0%, #060607 100%);
+    box-shadow: inset -1px 0 0 rgba(255,255,255,.06);
+  }
+  .logo { height: 42px; width: 100%; display: grid; place-items: center; flex: none; -webkit-app-region: drag; }
+  .logo img { width: 24px; height: 24px; }
+  .grow { flex: 1; width: 100%; -webkit-app-region: drag; }
+  .rule { width: 22px; height: 1px; background: rgba(255,255,255,.1); margin: 5px 0; flex: none; }
+  .sites { display: flex; flex-direction: column; align-items: center; gap: 4px; overflow: hidden auto; min-height: 0; scrollbar-width: none; }
+  button {
+    position: relative; flex: none; width: 38px; height: 38px; border: 0; border-radius: 11px; padding: 0;
+    display: grid; place-items: center; background: none; color: #a1a1a6;
+    transition: background .14s var(--ease), color .14s var(--ease), transform .1s var(--ease);
+  }
+  button:hover { background: rgba(255,255,255,.08); color: var(--text); }
+  button:active { transform: scale(.93); }
+  button.on { background: rgba(255,255,255,.1); color: var(--text); }
+  button.on::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  button .ico { width: 18px; height: 18px; }
+  .site img, .site .letter { width: 24px; height: 24px; border-radius: 7px; }
+  .site img { background: #f5f5f7; padding: 3px; }
+  .site .letter { display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 600; }
+  #private { color: #c9a8ff; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+</head>
+<body>
+  <div class="logo"><img src="icon.png" alt="Onyx"></div>
+  <button id="home" title="Home (Alt+Home)" aria-label="Home"><i data-icon="home"></i></button>
+  <div class="rule"></div>
+  <button data-panel="bookmarks" title="Bookmarks" aria-label="Bookmarks"><i data-icon="star"></i></button>
+  <button data-panel="history" title="History" aria-label="History"><i data-icon="history"></i></button>
+  <button data-panel="downloads" title="Downloads" aria-label="Downloads"><i data-icon="download"></i></button>
+  <div class="rule"></div>
+  <div class="sites" id="sites"></div>
+  <button id="add" title="Add a site to the sidebar" aria-label="Add a site to the sidebar"><i data-icon="plus"></i></button>
+  <div class="grow"></div>
+  <button id="private" title="New private tab (Ctrl+Shift+N)" aria-label="New private tab"><i data-icon="mask"></i></button>
+  <button id="settings" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
+  <script src="onyx.js"></script>
+  <script src="icons.js"></script>
+  <script>
+    // Onyx's sidebar. Bookmarks, history, downloads and the user's own sites open in the side panel.
+    fillIcons();
+    const $ = (id) => document.getElementById(id);
+    let icons = {};
+    let active = '';
+
+    function renderSites() {
+      const box = $('sites');
+      box.replaceChildren();
+      for (const site of loadSidebarSites()) {
+        const b = document.createElement('button');
+        b.className = 'site';
+        b.dataset.panel = site.url;
+        b.title = site.name || siteName(site.url);
+        b.ariaLabel = b.title;
+        const icon = icons[siteName(site.url)];
+        if (icon) {
+          const img = document.createElement('img');
+          img.src = icon;
+          img.alt = '';
+          b.append(img);
+        } else {
+          const letter = document.createElement('span');
+          letter.className = 'letter';
+          letter.textContent = b.title[0].toUpperCase();
+          letter.style.background = letterColor(siteName(site.url));
+          b.append(letter);
+        }
+        b.oncontextmenu = (e) => { e.preventDefault(); onyxSend('sitemenu', `${Math.round(e.clientX)} ${Math.round(e.clientY)} ${site.url}`); };
+        box.append(b);
+      }
+      markActive();
+    }
+
+    function markActive() {
+      for (const b of document.querySelectorAll('[data-panel]')) b.classList.toggle('on', b.dataset.panel === active);
+    }
+
+    window.onyxSidebar = {
+      active(target) { active = target; markActive(); },
+      remove(url) { saveSidebarSites(loadSidebarSites().filter((s) => s.url !== url)); renderSites(); },
+    };
+    window.onyxReceive = (kind, data) => { if (kind === 'icons') { icons = data; renderSites(); } };
+
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-panel]');
+      if (b) onyxSend('panel', b.dataset.panel);
+    });
+    $('home').onclick = () => onyxSend('home');
+    $('private').onclick = () => onyxSend('private');
+    $('settings').onclick = $('add').onclick = () => onyxSend('open', 'settings');
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('pointerdown', () => onyxSend('menu-close'), true);
+
+    function load() {
+      renderSites();
+      const sites = loadSidebarSites().map((s) => siteName(s.url));
+      if (sites.length) onyxSend('data', `icons ${sites.join(',')}`);
+    }
+    addEventListener('storage', (e) => { if (e.key === 'onyx-sidebar-sites') load(); });
+    load();
+    setInterval(load, 60000); // icons of sites visited since arrive while browsing
+  </script>
+</body>
+</html>

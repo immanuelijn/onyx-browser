@@ -8,6 +8,9 @@ use cef::*;
 use std::sync::Mutex;
 
 const YOUTUBE_JS: &str = include_str!("youtube.js");
+const AUDIO_JS: &str = include_str!("audio.js");
+/// Renderer -> browser: a frame started (true) or stopped (false) making sound.
+pub const AUDIO_MESSAGE: &str = "onyx-audio";
 const GPC_JS: &str = "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true, enumerable: true });";
 pub const CONFIG_MESSAGE: &str = "onyx-config";
 
@@ -61,6 +64,48 @@ pub fn page_start_script(url: &str, config: &Config) -> Option<String> {
     (!code.is_empty()).then_some(code)
 }
 
+fn send_audio(frame: &Frame, audible: bool) {
+    let Some(mut message) = process_message_create(Some(&CefString::from(AUDIO_MESSAGE))) else { return };
+    if let Some(args) = message.argument_list() {
+        args.set_bool(0, audible as i32);
+    }
+    frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
+}
+
+fn is_web(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+// window.__onyxAudio(bool): audio.js takes it and removes it before the page's scripts run.
+wrap_v8_handler! {
+    struct AudioReport;
+
+    impl V8Handler {
+        fn execute(
+            &self,
+            _name: Option<&CefString>,
+            _object: Option<&mut V8Value>,
+            arguments: Option<&[Option<V8Value>]>,
+            _retval: Option<&mut Option<V8Value>>,
+            _exception: Option<&mut CefString>,
+        ) -> ::std::os::raw::c_int {
+            let audible = arguments.and_then(|a| a.first().cloned().flatten()).is_some_and(|v| v.bool_value() != 0);
+            if let Some(frame) = v8_context_get_current_context().and_then(|c| c.frame()) {
+                send_audio(&frame, audible);
+            }
+            1
+        }
+    }
+}
+
+fn add_audio_report(context: &V8Context, url: &str) {
+    let name = CefString::from("__onyxAudio");
+    let (Some(global), Some(mut function)) = (context.global(), v8_value_create_function(Some(&name), Some(&mut AudioReport::new()))) else { return };
+    global.set_value_bykey(Some(&name), Some(&mut function), V8Propertyattribute::default());
+    let (mut result, mut error) = (None, None);
+    context.eval(Some(&CefString::from(AUDIO_JS)), Some(&CefString::from(url)), 0, Some(&mut result), Some(&mut error));
+}
+
 wrap_render_process_handler! {
     pub struct OnyxRenderer;
 
@@ -74,10 +119,20 @@ wrap_render_process_handler! {
         fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             let url = CefString::from(&frame.url()).to_string();
+            if is_web(&url) {
+                add_audio_report(context, &url);
+            }
             let config = CONFIG.lock().ok().and_then(|c| c.as_ref().map(|(c, _)| c.clone())).unwrap_or_else(shields::config);
             let Some(code) = page_start_script(&url, &config) else { return };
             let (mut result, mut error) = (None, None);
             context.eval(Some(&CefString::from(code.as_str())), Some(&CefString::from(url.as_str())), 0, Some(&mut result), Some(&mut error));
+        }
+
+        fn on_context_released(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _context: Option<&mut V8Context>) {
+            // The page is gone: so is its sound.
+            if let Some(frame) = frame.filter(|f| is_web(&CefString::from(&f.url()).to_string())) {
+                send_audio(frame, false);
+            }
         }
 
         fn on_process_message_received(

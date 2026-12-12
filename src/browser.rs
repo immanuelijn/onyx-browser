@@ -1,12 +1,21 @@
-//! The Onyx window: toolbar on top, one page view per tab below. All functions run on the UI thread.
+//! The Onyx window: sidebar on the left; toolbar (tabs, address bar, bookmarks bar) on top; an
+//! optional side panel and one page view per tab below; menus float above everything.
+//! All functions run on the UI thread.
 
 use crate::{app, client, menus, renderer, shields, store};
 use cef::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::Instant;
 
-const TOOLBAR_HEIGHT: i32 = 84;
+const TOOLBAR_BASE: i32 = 84;
+const BOOKMARKS_BAR: i32 = 34;
+/// Read by the panels' delegates whenever the window lays itself out.
+pub static TOOLBAR_HEIGHT: AtomicI32 = AtomicI32::new(TOOLBAR_BASE + BOOKMARKS_BAR);
+pub static SIDEBAR_WIDTH: AtomicI32 = AtomicI32::new(54);
+pub static PANEL_WIDTH: AtomicI32 = AtomicI32::new(380);
 const MAX_CLOSED: usize = 25;
 /// Chromium's zoom steps, in percent.
 const ZOOM_STEPS: [f64; 17] = [25., 33., 50., 67., 75., 80., 90., 100., 110., 125., 150., 175., 200., 250., 300., 400., 500.];
@@ -20,6 +29,8 @@ pub struct Tab {
     pub loading: bool,
     pub pinned: bool,
     pub muted: bool,
+    /// Frames of this tab that are playing sound now.
+    pub audible: Vec<String>,
     /// Private tabs share an in-memory session that is thrown away when the last one closes.
     pub private: bool,
 }
@@ -77,12 +88,39 @@ pub struct State {
     find_text: String,
     pub fullscreen: bool,
     saved_session: Option<(Vec<(String, bool)>, usize)>,
+    sidebar: Option<BrowserView>,
+    sidebar_panel: Option<Panel>,
+    sidebar_on: bool,
+    simple: bool,
+    /// The side panel: Onyx's library or a site from the sidebar, next to the page.
+    side_panel: Option<Panel>,
+    panel_view: Option<BrowserView>,
+    panel_target: String,
+    menu: Option<OverlayController>,
+    menu_view: Option<BrowserView>,
+    /// The open menu ("menu", "tabmenu 3"...), and the last one closed with when.
+    menu_open: Option<String>,
+    menu_closed: Option<(String, Instant)>,
+    /// Window-dragging regions reported by the toolbar and sidebar pages, by browser id.
+    drag: Vec<(i32, Vec<(Rect, i32)>)>,
 }
 
 impl State {
     pub fn search_engine(&self) -> String {
         self.search.clone()
     }
+
+    pub fn sidebar_shown(&self) -> bool {
+        self.sidebar_on
+    }
+
+    pub fn simple_mode(&self) -> bool {
+        self.simple
+    }
+}
+
+pub fn bookmarks_bar_shown() -> bool {
+    TOOLBAR_HEIGHT.load(Ordering::Relaxed) > TOOLBAR_BASE
 }
 
 thread_local! {
@@ -194,18 +232,29 @@ fn engine() -> String {
 
 // ---------- Window ----------
 
-pub fn open_window() {
-    let mut toolbar_client = client::OnyxClient::new(client::Kind::Toolbar);
-    let settings = BrowserSettings { background_color: 0xFF000000, ..Default::default() };
-    let toolbar = browser_view_create(
-        Some(&mut toolbar_client),
-        Some(&CefString::from(ui_url("toolbar.html").as_str())),
+/// A view showing one of Onyx's own window parts (toolbar, sidebar, menu).
+fn chrome_view(page: &str, background: u32) -> Option<BrowserView> {
+    let menu = page == "menu.html";
+    let mut chrome_client = client::OnyxClient::new(client::Kind::Toolbar);
+    let settings = BrowserSettings { background_color: background, ..Default::default() };
+    browser_view_create(
+        Some(&mut chrome_client),
+        Some(&CefString::from(ui_url(page).as_str())),
         Some(&settings),
         None,
         None,
-        Some(&mut client::OnyxBrowserViewDelegate::new(false)),
-    );
-    with(|s| s.toolbar = toolbar);
+        Some(&mut client::OnyxBrowserViewDelegate::new(false, menu)),
+    )
+}
+
+pub fn open_window() {
+    let (toolbar, sidebar, menu) = (chrome_view("toolbar.html", 0xFF000000), chrome_view("sidebar.html", 0xFF050506), chrome_view("menu.html", 0xFF1E1E22));
+    with(|s| {
+        s.toolbar = toolbar;
+        s.sidebar = sidebar;
+        s.menu_view = menu;
+        s.sidebar_on = true;
+    });
     window_create_top_level(Some(&mut client::MainWindowDelegate::new()));
 }
 
@@ -218,26 +267,237 @@ pub fn build_window(window: &Window) {
         window.set_window_app_icon(Some(&mut icon));
         window.set_window_icon(Some(&mut icon));
     }
-    let layout = window.set_to_box_layout(Some(&BoxLayoutSettings { horizontal: 0, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() }));
-
-    let toolbar_panel = panel_create(Some(&mut client::FixedHeightPanel::new(TOOLBAR_HEIGHT)));
+    let row = |horizontal: i32| BoxLayoutSettings { horizontal, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
+    // [sidebar | [toolbar / [side panel | tabs]]]
+    let layout = window.set_to_box_layout(Some(&row(1)));
+    let sidebar_panel = panel_create(Some(&mut client::SizedPanel::new(&SIDEBAR_WIDTH, true)));
+    let main = panel_create(None);
+    let toolbar_panel = panel_create(Some(&mut client::SizedPanel::new(&TOOLBAR_HEIGHT, false)));
+    let body = panel_create(None);
+    let side_panel = panel_create(Some(&mut client::SizedPanel::new(&PANEL_WIDTH, true)));
     let content = panel_create(None);
-    let (Some(toolbar_panel), Some(content), Some(layout)) = (toolbar_panel, content, layout) else { return };
-    toolbar_panel.set_to_fill_layout();
-    if let Some(toolbar) = with(|s| s.toolbar.clone()) {
-        toolbar_panel.add_child_view(Some(&mut View::from(&toolbar)));
+    let (Some(layout), Some(sidebar_panel), Some(main), Some(toolbar_panel), Some(body), Some(side_panel), Some(content)) =
+        (layout, sidebar_panel, main, toolbar_panel, body, side_panel, content)
+    else {
+        return;
+    };
+    let (toolbar, sidebar, menu_view) = with(|s| (s.toolbar.clone(), s.sidebar.clone(), s.menu_view.clone()));
+    let fill = |panel: &Panel, view: Option<&BrowserView>| {
+        panel.set_to_fill_layout();
+        if let Some(view) = view {
+            panel.add_child_view(Some(&mut View::from(view)));
+        }
+    };
+    fill(&sidebar_panel, sidebar.as_ref());
+    fill(&toolbar_panel, toolbar.as_ref());
+    fill(&side_panel, None);
+    fill(&content, None);
+    side_panel.set_visible(0);
+    if let Some(body_layout) = body.set_to_box_layout(Some(&row(1))) {
+        body.add_child_view(Some(&mut View::from(&side_panel)));
+        body.add_child_view(Some(&mut View::from(&content)));
+        body_layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
     }
-    content.set_to_fill_layout();
-    window.add_child_view(Some(&mut View::from(&toolbar_panel)));
-    window.add_child_view(Some(&mut View::from(&content)));
-    layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+    if let Some(main_layout) = main.set_to_box_layout(Some(&row(0))) {
+        main.add_child_view(Some(&mut View::from(&toolbar_panel)));
+        main.add_child_view(Some(&mut View::from(&body)));
+        main_layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
+    }
+    window.add_child_view(Some(&mut View::from(&sidebar_panel)));
+    window.add_child_view(Some(&mut View::from(&main)));
+    layout.set_flex_for_view(Some(&mut View::from(&main)), 1);
+
+    // Menus: one view floating above the window, shown where a menu opens.
+    let menu = menu_view.and_then(|v| window.add_overlay_view(Some(&mut View::from(&v)), DockingMode::CUSTOM, 1));
+    if let Some(menu) = &menu {
+        menu.set_visible(0);
+    }
 
     with(|s| {
         s.window = Some(window.clone());
         s.content = Some(content);
         s.toolbar_panel = Some(toolbar_panel);
+        s.sidebar_panel = Some(sidebar_panel);
+        s.side_panel = Some(side_panel);
+        s.menu = menu;
     });
     window.show();
+}
+
+/// Shows or hides the sidebar and side panel and resizes the toolbar, after a setting changed.
+fn relayout() {
+    let (window, toolbar_panel, sidebar_panel, side_panel, sidebar_on, panel_on, fullscreen) = with(|s| {
+        (s.window.clone(), s.toolbar_panel.clone(), s.sidebar_panel.clone(), s.side_panel.clone(), s.sidebar_on, !s.panel_target.is_empty(), s.fullscreen)
+    });
+    if let Some(p) = toolbar_panel {
+        p.set_visible((!fullscreen) as i32);
+        p.invalidate_layout();
+    }
+    if let Some(p) = sidebar_panel {
+        p.set_visible((sidebar_on && !fullscreen) as i32);
+    }
+    if let Some(p) = side_panel {
+        p.set_visible((panel_on && !fullscreen) as i32);
+    }
+    if let Some(window) = window {
+        window.layout();
+    }
+    refresh_drag_regions();
+}
+
+/// The toolbar and sidebar say which of their parts move the window (CSS app-region: drag),
+/// in their own coordinates. The window wants all of them in its coordinates.
+pub fn set_drag_regions(browser: &Browser, regions: &[DraggableRegion]) {
+    let id = browser.identifier();
+    let list = regions.iter().map(|r| (r.bounds.clone(), r.draggable)).collect();
+    with(|s| {
+        s.drag.retain(|(b, _)| *b != id);
+        s.drag.push((id, list));
+    });
+    refresh_drag_regions();
+}
+
+fn refresh_drag_regions() {
+    let (window, views, drag) = with(|s| (s.window.clone(), [s.toolbar.clone(), s.sidebar.clone()], s.drag.clone()));
+    let Some(window) = window else { return };
+    let mut all = Vec::new();
+    for view in views.into_iter().flatten().filter(|v| v.is_drawn() != 0) {
+        let Some(id) = view.browser().map(|b| b.identifier()) else { continue };
+        let mut origin = Point { x: 0, y: 0 };
+        view.convert_point_to_window(Some(&mut origin));
+        for (_, regions) in drag.iter().filter(|(b, _)| *b == id) {
+            all.extend(regions.iter().map(|(r, draggable)| DraggableRegion {
+                bounds: Rect { x: r.x + origin.x, y: r.y + origin.y, width: r.width, height: r.height },
+                draggable: *draggable,
+            }));
+        }
+    }
+    window.set_draggable_regions(Some(&all));
+}
+
+/// Converts a point in the view showing `browser` (toolbar, sidebar, a tab, the side panel) to window coordinates.
+pub fn point_in_window(browser: &Browser, x: i32, y: i32) -> Option<Point> {
+    let id = browser.identifier();
+    let view = with(|s| {
+        [s.toolbar.clone(), s.sidebar.clone(), s.panel_view.clone()]
+            .into_iter()
+            .flatten()
+            .chain(s.tabs.iter().map(|t| t.view.clone()))
+            .find(|v| v.browser().is_some_and(|b| b.identifier() == id))
+    })?;
+    let mut point = Point { x, y };
+    (view.convert_point_to_window(Some(&mut point)) != 0).then_some(point)
+}
+
+// ---------- Menus (drawn by menu.html, see menus.rs) ----------
+
+fn menu_js(code: &str) {
+    let frame = with(|s| s.menu_view.clone()).and_then(|t| t.browser()).and_then(|b| b.main_frame());
+    if let Some(frame) = frame {
+        frame.execute_java_script(Some(&CefString::from(code)), Some(&CefString::from("")), 0);
+    }
+}
+
+/// Opens menu `key` with `items` (JSON for menu.html) at `bounds`, kept inside the window.
+pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) {
+    let (Some(window), Some(menu), Some(view)) = with(|s| (s.window.clone(), s.menu.clone(), s.menu_view.clone())) else { return };
+    // Clicking the button of the menu that just closed (on that click) closes it, rather than reopening it.
+    let just_closed = with(|s| s.menu_closed.as_ref().is_some_and(|(k, at)| k == key && at.elapsed().as_millis() < 350));
+    if just_closed {
+        return;
+    }
+    let area = window.bounds();
+    if align_right {
+        bounds.x -= bounds.width;
+    }
+    bounds.x = bounds.x.clamp(4, (area.width - bounds.width - 4).max(4));
+    if bounds.y + bounds.height > area.height - 4 {
+        bounds.y = (bounds.y - bounds.height).max(4); // no room below: open upwards
+    }
+    bounds.height = bounds.height.min(area.height - 8);
+    menu_js(&format!("onyxMenu.show({items})"));
+    menu.set_bounds(Some(&bounds));
+    menu.set_visible(1);
+    view.request_focus();
+    with(|s| s.menu_open = Some(key.to_string()));
+}
+
+/// Focus went elsewhere: close the menu, unless it was opened again (and focused) since.
+pub fn menu_lost_focus() {
+    if with(|s| s.menu_view.clone()).is_some_and(|v| v.has_focus() == 0) {
+        hide_menu();
+    }
+}
+
+/// Closes the menu without choosing anything.
+pub fn hide_menu() {
+    if hide_menu_keeping_context() {
+        menus::cancel_context();
+    }
+}
+
+/// Closes the menu; a page's context menu still waits for menus::run. False if none was open.
+fn hide_menu_keeping_context() -> bool {
+    let Some(key) = with(|s| s.menu_open.take()) else { return false };
+    with(|s| s.menu_closed = Some((key, Instant::now())));
+    if let Some(menu) = with(|s| s.menu.clone()) {
+        menu.set_visible(0);
+    }
+    menu_js("onyxMenu.hide()");
+    // Keys go back to the page.
+    if let Some(view) = with(|s| s.tabs.iter().find(|t| t.id == s.active).map(|t| t.view.clone())) {
+        view.request_focus();
+    }
+    true
+}
+
+// ---------- Side panel ----------
+
+fn sidebar_js(code: &str) {
+    let frame = with(|s| s.sidebar.clone()).and_then(|t| t.browser()).and_then(|b| b.main_frame());
+    if let Some(frame) = frame {
+        frame.execute_java_script(Some(&CefString::from(code)), Some(&CefString::from("")), 0);
+    }
+}
+
+/// Opens `target` (history, bookmarks, downloads or a web address) in the side panel, or closes
+/// the panel if it already shows it.
+fn toggle_panel(target: &str) {
+    let open = with(|s| s.panel_target.clone());
+    let target = if open == target || target.is_empty() { String::new() } else { target.to_string() };
+    let url = match target.as_str() {
+        "" => None,
+        "history" | "bookmarks" | "downloads" => Some(format!("{}?panel#{target}", ui_url("library.html"))),
+        web if web.starts_with("https://") || web.starts_with("http://") => Some(web.to_string()),
+        _ => return,
+    };
+    with(|s| s.panel_target = target.clone());
+    if let Some(url) = url {
+        match with(|s| s.panel_view.clone()) {
+            Some(view) => {
+                if let Some(frame) = view.browser().and_then(|b| b.main_frame()) {
+                    frame.load_url(Some(&CefString::from(url.as_str())));
+                }
+            }
+            None => {
+                let mut panel_client = client::OnyxClient::new(client::Kind::Content);
+                let view = browser_view_create(
+                    Some(&mut panel_client),
+                    Some(&CefString::from(url.as_str())),
+                    Some(&BrowserSettings { background_color: 0xFF0B0B0D, ..Default::default() }),
+                    renderer_extra_info().as_mut(),
+                    None,
+                    Some(&mut client::OnyxBrowserViewDelegate::new(false, false)),
+                );
+                if let (Some(view), Some(panel)) = (view, with(|s| s.side_panel.clone())) {
+                    panel.add_child_view(Some(&mut View::from(&view)));
+                    with(|s| s.panel_view = Some(view));
+                }
+            }
+        }
+    }
+    relayout();
+    sidebar_js(&format!("onyxSidebar.active({})", json!(target)));
 }
 
 /// First tabs: the last session, or a new tab page.
@@ -289,7 +549,7 @@ pub fn open_tab(url: &str, private: bool, position: Option<usize>, focus: bool) 
         Some(&BrowserSettings::default()),
         renderer_extra_info().as_mut(),
         context.as_mut(),
-        Some(&mut client::OnyxBrowserViewDelegate::new(false)),
+        Some(&mut client::OnyxBrowserViewDelegate::new(false, false)),
     );
     if let Some(view) = view {
         add_tab_view(view, url, private, position, focus);
@@ -309,6 +569,7 @@ pub fn add_tab_view(view: BrowserView, url: &str, private: bool, position: Optio
             loading: true,
             pinned: false,
             muted: false,
+            audible: Vec::new(),
             private,
         };
         let at = position.unwrap_or(s.tabs.len()).min(s.tabs.len());
@@ -498,6 +759,7 @@ pub fn render() {
                     "loading": t.loading,
                     "pinned": t.pinned,
                     "muted": t.muted,
+                    "audible": !t.audible.is_empty(),
                     "private": t.private,
                 })
             })
@@ -531,7 +793,24 @@ pub fn render() {
         "site": shields::host_of(&page_url).map(|h| shields::registrable_domain(&h)).unwrap_or_default(),
         "search": search_name(&engine()),
     });
+    if with(|s| s.menu_open.as_deref() == Some("menu")) {
+        menu_js(&format!("onyxMenu.zoom({})", state["zoom"]));
+    }
     toolbar_js(&format!("onyx.render({state})"));
+}
+
+/// Copies text (CEF has no clipboard call): the toolbar selects it in a hidden field, then the frame copies.
+pub fn copy_text(text: &str) {
+    toolbar_js(&format!("onyx.selectForCopy({})", json!(text)));
+    if let Some(frame) = with(|s| s.toolbar.clone()).and_then(|t| t.browser()).and_then(|b| b.main_frame()) {
+        frame.copy();
+    }
+    toolbar_js("onyx.endCopy()");
+    toast("Link copied");
+}
+
+pub fn active_zoom() -> f64 {
+    active_browser().as_ref().map(zoom_percent).unwrap_or(100.0)
 }
 
 pub fn toast(message: &str) {
@@ -558,17 +837,14 @@ pub fn show_dev_tools(browser: &Browser, at: Option<Point>) {
 
 /// Page fullscreen (videos) and F11: the toolbar hides, the page fills the screen.
 pub fn set_fullscreen(on: bool) {
-    let (window, panel) = with(|s| {
+    let window = with(|s| {
         s.fullscreen = on;
-        (s.window.clone(), s.toolbar_panel.clone())
+        s.window.clone()
     });
-    if let Some(panel) = panel {
-        panel.set_visible((!on) as i32);
-    }
     if let Some(window) = window {
         window.set_fullscreen(on as i32);
-        window.layout();
     }
+    relayout();
 }
 
 fn zoom(browser: &Browser, direction: i32) {
@@ -599,7 +875,13 @@ fn apply_prefs(json: &str) {
     with(|s| {
         s.search = prefs["search"].as_str().unwrap_or("ddg").into();
         s.startup = prefs["startup"].as_str().unwrap_or("newtab").into();
+        // Simple mode: the classic Onyx window, without sidebar and bookmarks bar (their settings are kept).
+        s.simple = prefs["simple"].as_bool().unwrap_or(false);
+        s.sidebar_on = prefs["sidebar"].as_bool().unwrap_or(true) && !s.simple;
     });
+    let bar = prefs["bookmarksBar"].as_bool().unwrap_or(true) && !with(|s| s.simple);
+    TOOLBAR_HEIGHT.store(TOOLBAR_BASE + if bar { BOOKMARKS_BAR } else { 0 }, Ordering::Relaxed);
+    relayout();
     if changed {
         send_renderer_config();
     }
@@ -635,8 +917,9 @@ fn show_in_folder(path: &str) {
 }
 
 /// Data for Onyx's own pages (library, settings, new tab).
-fn page_data(kind: &str) -> Value {
+fn page_data(kind: &str, arg: &str) -> Value {
     match kind {
+        "icons" => json!(store::icons(&arg.split(',').filter(|s| !s.is_empty()).take(200).collect::<Vec<_>>())),
         "history" => json!(store::history().iter().rev().map(|v| json!({"url": v.url, "title": v.title, "time": v.time})).collect::<Vec<_>>()),
         "topsites" => json!(store::top_sites(8).into_iter().map(|(site, title, _)| json!({"url": format!("https://{site}/"), "site": site, "title": title})).collect::<Vec<_>>()),
         "downloads" => with(|s| {
@@ -800,13 +1083,40 @@ pub fn command(line: &str, source: Option<Browser>) {
                 frame.load_url(Some(&CefString::from(arg)));
             }
         }
-        // Menus: "<menu> <x> <y> [tab id]", the point in toolbar coordinates.
-        "menu" | "tabmenu" | "shieldmenu" => {
-            let nums: Vec<i32> = arg.split(' ').filter_map(|n| n.parse().ok()).collect();
-            if let [x, y, rest @ ..] = nums.as_slice() {
-                menus::show(name, *x, *y, rest.first().map(|id| *id as u32).unwrap_or(active_id));
+        // Menus: "<menu> <x> <y> [what it is about]", the point in the sending page's coordinates.
+        "menu" | "tabmenu" | "shieldmenu" | "bookmarkmenu" | "sitemenu" => {
+            let mut parts = arg.splitn(3, ' ');
+            let (x, y) = (parts.next().and_then(|n| n.parse().ok()), parts.next().and_then(|n| n.parse().ok()));
+            let about = parts.next().unwrap_or_default();
+            let point = source.as_ref().zip(x.zip(y)).and_then(|(b, (x, y))| point_in_window(b, x, y));
+            if let Some(point) = point {
+                menus::show(name, point, about, active_id);
             }
         }
+        "menu-run" => {
+            hide_menu_keeping_context();
+            if let Ok(index) = arg.parse::<usize>() {
+                menus::run(index);
+            }
+        }
+        "menu-close" => hide_menu(),
+        "panel" => toggle_panel(arg),
+        "tab" | "tab-private" => {
+            // From Onyx's pages: open a web address in a new tab.
+            if arg.starts_with("https://") || arg.starts_with("http://") {
+                open_tab(arg, name == "tab-private", after_active(), true);
+            }
+        }
+        "go-url" => {
+            if arg.starts_with("https://") || arg.starts_with("http://") {
+                command(&format!("go {arg}"), None);
+            }
+        }
+        "bookmark-remove" => toolbar_js(&format!("onyx.removeBookmark({})", json!(arg))),
+        "sidebar-remove" => sidebar_js(&format!("onyxSidebar.remove({})", json!(arg))),
+        "icons-clear" => store::clear_icons(),
+        // Settings live in the pages' storage: the toolbar flips one and sends "prefs" back.
+        "pref-toggle" => toolbar_js(&format!("onyx.togglePref({})", json!(arg))),
         "open" => open_page(arg),
         "bookmark" => toolbar_js("onyx.toggleBookmark()"),
         "find-open" => {
@@ -833,7 +1143,8 @@ pub fn command(line: &str, source: Option<Browser>) {
         }
         "data" => {
             if let Some(source) = source {
-                reply(&source, arg, page_data(arg));
+                let (kind, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+                reply(&source, kind, page_data(kind, rest));
             }
         }
         "history-delete" => store::delete_visits(arg),

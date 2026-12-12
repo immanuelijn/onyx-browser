@@ -15,7 +15,8 @@ const ICONS = {
   restore: icon('<rect x="3.5" y="5.5" width="7" height="7" rx="1.2"/><path d="M6 5.5V4.5a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-1"/>'),
   reload: icon('<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/>'),
   stop: icon('<path d="M4 4l8 8M12 4l-8 8"/>'),
-  muted: icon('<path d="M2.5 6v4h2.5L8.5 13V3L5 6z"/><path d="M11 6l3 3M14 6l-3 3"/>', 13),
+  muted: onyxIcon('muted', 13),
+  sound: onyxIcon('sound', 13),
   mask: '<svg viewBox="0 0 16 16" style="fill:currentColor;stroke:none"><path d="M1 6.5c2-1.5 4.5-1.6 7-.3 2.5-1.3 5-1.2 7 .3-.3 3-2 4.3-4 4.3-1.4 0-2.3-.8-3-1.8-.7 1-1.6 1.8-3 1.8-2 0-3.7-1.3-4-4.3z"/></svg>',
 };
 const maxIcon = $('max').innerHTML;
@@ -93,6 +94,7 @@ window.onyx = {
     }
     saveBookmarks(list);
     updateStar();
+    renderBookmarks();
   },
   /** Shields on/off for a site: saved with the preferences, then the page reloads with the change. */
   toggleSite(site) {
@@ -102,6 +104,25 @@ window.onyx = {
     send('prefs', JSON.stringify(loadPrefs()));
     send('reload');
     onyx.toast(off.includes(site) ? `Shields off for ${site}` : `Shields on for ${site}`);
+  },
+  /** Hidden field for copying text (the browser then copies the toolbar's selection). */
+  selectForCopy(text) {
+    const field = $('copy');
+    field.value = text;
+    field.focus();
+    field.select();
+  },
+  endCopy() { $('copy').blur(); },
+  togglePref(key) {
+    if (typeof PREF_DEFAULTS[key] !== 'boolean') return;
+    setPref(key, !loadPrefs()[key]);
+    applyPrefs();
+  },
+  removeBookmark(url) {
+    saveBookmarks(loadBookmarks().filter((b) => b.url !== url));
+    renderBookmarks();
+    updateStar();
+    onyx.toast('Bookmark removed');
   },
   openFind() {
     $('find').hidden = false;
@@ -135,7 +156,7 @@ function createTab(id) {
   el.setAttribute('role', 'tab');
   el.innerHTML = `<span class="lead"><img class="icon" alt=""><span class="spinner"></span><span class="mask">${ICONS.mask}</span></span>
     <span class="title"></span>
-    <button class="audio" aria-label="Unmute tab" title="Unmute tab">${ICONS.muted}</button>
+    <button class="audio"></button>
     <button class="x" aria-label="Close tab">${icon('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 12)}</button>`;
   const img = el.querySelector('img');
   img.onerror = () => img.removeAttribute('src');
@@ -161,6 +182,14 @@ function updateTab(el, tab) {
   el.classList.toggle('loading', tab.loading);
   el.classList.toggle('pinned', tab.pinned);
   el.classList.toggle('muted', tab.muted);
+  el.classList.toggle('audible', tab.audible);
+  const audio = el.querySelector('.audio');
+  const audioState = tab.muted ? 'muted' : 'sound';
+  if (audio.dataset.state !== audioState) {
+    audio.dataset.state = audioState;
+    audio.innerHTML = ICONS[audioState];
+    audio.title = audio.ariaLabel = tab.muted ? 'Unmute tab' : 'Mute tab';
+  }
   el.classList.toggle('private', tab.private);
   el.setAttribute('aria-selected', tab.id === state.active);
   const title = tab.title || tab.url || 'New Tab';
@@ -217,6 +246,8 @@ document.querySelector('.strip').ondblclick = (e) => {
   if (e.target.closest('.tab, button')) return;
   send('max');
 };
+// Any click in the toolbar closes an open menu (clicking ⋯ again closes it rather than reopening it).
+addEventListener('pointerdown', () => send('menu-close'), true);
 // No browser right-click menu in the toolbar, except for copy and paste in the text fields.
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
@@ -271,11 +302,62 @@ function closeFind() {
   send('find-stop');
 }
 
+// ---------- Bookmarks bar ----------
+let markIcons = {};
+function renderBookmarks() {
+  const box = $('marks');
+  box.replaceChildren();
+  const list = loadBookmarks();
+  if (!list.length) {
+    box.innerHTML = `<span class="hint">${onyxIcon('star', 13)}Bookmark pages with the star or Ctrl+D, and they show up here.</span>`;
+    return;
+  }
+  for (const b of list) {
+    const a = document.createElement('button');
+    a.className = 'mark';
+    a.title = `${b.title}\n${b.url}`;
+    const site = siteName(b.url);
+    if (markIcons[site]) {
+      const img = document.createElement('img');
+      img.src = markIcons[site];
+      img.alt = '';
+      a.append(img);
+    } else {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.textContent = (b.title || site)[0].toUpperCase();
+      dot.style.background = letterColor(site);
+      a.append(dot);
+    }
+    a.append(Object.assign(document.createElement('span'), { textContent: b.title || site }));
+    a.onclick = () => send('go-url', b.url);
+    a.onauxclick = (e) => { if (e.button === 1) send('tab', b.url); };
+    a.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+    a.oncontextmenu = (e) => { e.preventDefault(); send('bookmarkmenu', `${Math.round(e.clientX)} ${Math.round(e.clientY)} ${b.url}`); };
+    box.append(a);
+  }
+}
+function loadMarkIcons() {
+  const sites = [...new Set(loadBookmarks().map((b) => siteName(b.url)))];
+  if (sites.length) send('data', `icons ${sites.join(',')}`);
+}
+window.onyxReceive = (kind, data) => { if (kind === 'icons') { markIcons = data; renderBookmarks(); } };
+$('allBookmarks').onclick = () => send('panel', 'bookmarks');
+
 // ---------- Preferences: sent at start, and again when any Onyx page changes them ----------
+function applyPrefs() {
+  document.body.classList.toggle('bar', loadPrefs().bookmarksBar && !loadPrefs().simple);
+  send('prefs', JSON.stringify(loadPrefs()));
+}
 addEventListener('storage', (e) => {
-  if (e.key === 'onyx-prefs') send('prefs', JSON.stringify(loadPrefs()));
-  if (e.key === 'onyx-bookmarks') updateStar();
+  if (e.key === 'onyx-prefs') applyPrefs();
+  if (e.key === 'onyx-bookmarks') { updateStar(); renderBookmarks(); loadMarkIcons(); }
 });
+fillIcons();
+document.body.classList.toggle('bar', loadPrefs().bookmarksBar && !loadPrefs().simple);
+renderBookmarks();
+loadMarkIcons();
+setInterval(loadMarkIcons, 60000); // icons of newly visited sites arrive while browsing
 
 hosts = loadBookmarks().map((b) => siteName(b.url));
 console.assert(completion('yo', ['youtube.com']) === 'youtube.com' && completion('yo', []) === null && completion('youtube.com', ['youtube.com']) === null && completion('yo tu', ['yo tube']) === null);

@@ -1,4 +1,4 @@
-//! Onyx's own files next to the Chromium profile: history, last session, window size and Shields stats.
+//! Onyx's own files next to the Chromium profile: history, last session, window size, site icons and Shields stats.
 //! Everything here runs on the UI thread.
 
 use crate::app;
@@ -110,7 +110,8 @@ pub fn clear_history() {
     save_history_soon();
 }
 
-fn site_of(url: &str) -> Option<String> {
+/// "youtube.com" for https://www.youtube.com/watch: the key for top sites and icons, as Onyx's pages' siteName().
+pub fn site_of(url: &str) -> Option<String> {
     crate::shields::host_of(url).map(|h| h.trim_start_matches("www.").to_string())
 }
 
@@ -132,6 +133,66 @@ pub fn top_sites(limit: usize) -> Vec<(String, String, usize)> {
     list.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     list.truncate(limit);
     list
+}
+
+// ---------- Site icons ----------
+// Favicons saved as data: URLs, so the new tab page, sidebar and bookmarks bar show real icons
+// without contacting any website. They are fetched by the tab that already shows the site.
+
+const MAX_ICONS: usize = 600;
+
+thread_local! {
+    static ICONS: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
+    static ICONS_PENDING: RefCell<bool> = const { RefCell::new(false) };
+}
+
+fn with_icons<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
+    ICONS.with(|i| f(i.borrow_mut().get_or_insert_with(|| load("icons.json").unwrap_or_default())))
+}
+
+pub fn has_icon(site: &str) -> bool {
+    with_icons(|i| i.contains_key(site))
+}
+
+pub fn set_icon(site: &str, png: &[u8]) {
+    let data = format!("data:image/png;base64,{}", base64(png));
+    with_icons(|i| {
+        if i.len() >= MAX_ICONS && !i.contains_key(site) {
+            // shortcut: drops an arbitrary icon when full; keep a last-used time if users notice.
+            if let Some(key) = i.keys().next().cloned() {
+                i.remove(&key);
+            }
+        }
+        i.insert(site.to_string(), data);
+    });
+    if !ICONS_PENDING.with(|p| p.replace(true)) {
+        crate::client::ui_task_later(2000, || {
+            ICONS_PENDING.with(|p| *p.borrow_mut() = false);
+            with_icons(|i| save("icons.json", i));
+        });
+    }
+}
+
+/// Icons for the given sites (those Onyx has).
+pub fn icons(sites: &[&str]) -> HashMap<String, String> {
+    with_icons(|i| sites.iter().filter_map(|s| i.get(*s).map(|d| (s.to_string(), d.clone()))).collect())
+}
+
+pub fn clear_icons() {
+    with_icons(|i| i.clear());
+    save("icons.json", &HashMap::<String, String>::new());
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { TABLE[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 
 // ---------- Shields stats ----------
@@ -161,5 +222,15 @@ mod tests {
         let top = top_sites(5);
         assert_eq!(top[0], ("a.com".to_string(), "A two".to_string(), 2));
         assert_eq!(top[1].0, "b.com");
+    }
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xff, 0xfe]), "//4=");
     }
 }

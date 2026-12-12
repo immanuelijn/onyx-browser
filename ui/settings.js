@@ -1,5 +1,6 @@
 // Settings. Changes go to local storage; the toolbar passes them on to the browser right away.
 const $ = (id) => document.getElementById(id);
+fillIcons();
 applyWaves($('bg'), 'midnight');
 document.documentElement.classList.remove('light');
 
@@ -40,7 +41,7 @@ for (const [key, engine] of Object.entries(SEARCH_ENGINES)) {
   $('engines').append(row);
 }
 for (const radio of document.querySelectorAll('input[name=startup]')) radio.onchange = () => setPref('startup', radio.value);
-for (const box of document.querySelectorAll('[data-pref]')) box.onchange = () => setPref(box.dataset.pref, box.checked);
+for (const box of document.querySelectorAll('[data-pref]')) box.onchange = () => { setPref(box.dataset.pref, box.checked); render(); };
 
 for (const [name, color] of ACCENTS) {
   const b = el('button', 'accent');
@@ -64,6 +65,7 @@ function render() {
   for (const r of document.querySelectorAll('input[name=startup]')) r.checked = r.value === prefs.startup;
   for (const box of document.querySelectorAll('[data-pref]')) box.checked = prefs[box.dataset.pref];
   for (const b of document.querySelectorAll('.accent')) b.classList.toggle('on', b.dataset.color === prefs.accent);
+  document.body.classList.toggle('simple', prefs.simple);
   const off = $('offSites');
   off.replaceChildren();
   for (const site of prefs.off) {
@@ -74,7 +76,30 @@ function render() {
     off.append(row);
   }
   if (!prefs.off.length) off.append(el('div', 'empty', 'Shields are on everywhere.'));
+
+  const sites = $('sidebarSites');
+  sites.replaceChildren();
+  for (const site of loadSidebarSites()) {
+    const row = el('div', 'option');
+    const name = el('span', '', site.name || siteName(site.url));
+    name.append(el('span', 'desc', site.url));
+    const remove = el('button', 'btn');
+    remove.innerHTML = `${onyxIcon('trash')}Remove`;
+    remove.onclick = () => { saveSidebarSites(loadSidebarSites().filter((s) => s.url !== site.url)); render(); };
+    row.append(name, remove);
+    sites.append(row);
+  }
 }
+
+$('addSite').onsubmit = (e) => {
+  e.preventDefault();
+  const url = toWebUrl($('siteUrl').value);
+  if (!url) { $('siteUrl').focus(); $('siteUrl').select(); return; }
+  if (!loadSidebarSites().some((s) => s.url === url)) saveSidebarSites([...loadSidebarSites(), { url, name: siteName(url) }]);
+  $('siteUrl').value = '';
+  render();
+};
+$('clearIcons').onclick = () => { if (confirm('Clear the saved icons of the sites you visited? They come back as you browse.')) onyxSend('icons-clear'); };
 
 $('resetStats').onclick = () => { if (confirm('Reset the "blocked" counters on the new tab page to zero?')) onyxSend('stats-reset'); };
 $('clearHistory').onclick = () => { if (confirm('Clear all browsing history? This can\'t be undone.')) onyxSend('history-clear'); };

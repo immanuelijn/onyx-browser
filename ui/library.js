@@ -1,5 +1,18 @@
 // Library: history (kept by the browser in the profile), bookmarks (local storage) and this session's downloads.
 const $ = (id) => document.getElementById(id);
+fillIcons();
+// ?panel: shown in the side panel, next to a page. Links then open in a tab, not in the panel.
+const PANEL = new URLSearchParams(location.search).has('panel');
+document.body.classList.toggle('panel', PANEL);
+if (PANEL) {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a.item');
+    if (!a || e.target.closest('button') || !/^https?:/.test(a.href)) return;
+    e.preventDefault();
+    onyxSend(e.ctrlKey || e.button === 1 ? 'tab' : 'go-url', a.href);
+  });
+}
+let icons = {};
 applyWaves($('bg'), 'graphite');
 document.documentElement.classList.remove('light');
 
@@ -7,10 +20,7 @@ let view = 'history';
 let history = [];
 let downloads = [];
 
-const ICON = {
-  remove: '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
-  folder: '<svg viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>',
-};
+const ICON = { remove: onyxIcon('close'), folder: onyxIcon('folder') };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -20,9 +30,22 @@ function el(tag, className, text) {
 }
 
 function letter(name) {
+  if (icons[name]) {
+    const img = el('img', 'letter');
+    img.src = icons[name];
+    img.alt = '';
+    return img;
+  }
   const tile = el('span', 'letter', (name || '?')[0].toUpperCase());
   tile.style.background = letterColor(name);
   return tile;
+}
+
+let askedIcons = '';
+/** Saved icons for the sites in the list (asked once per set of sites). */
+function wantIcons(urls) {
+  const sites = [...new Set(urls.map(siteName))].filter((s) => !(s in icons)).slice(0, 200).join(',');
+  if (sites && sites !== askedIcons) { askedIcons = sites; onyxSend('data', `icons ${sites}`); }
 }
 
 /** One row: a link to the page with a letter tile, title and address, plus optional extras. */
@@ -122,7 +145,8 @@ function render() {
 }
 
 window.onyxReceive = (kind, data) => {
-  if (kind === 'history') history = data;
+  if (kind === 'icons') { icons = { ...icons, ...data }; render(); return; }
+  if (kind === 'history') { history = data; wantIcons(history.slice(0, 300).map((v) => v.url)); }
   if (kind === 'downloads') downloads = data;
   if (kind === view) render();
 };
@@ -130,7 +154,7 @@ window.onyxReceive = (kind, data) => {
 function show() {
   view = ['history', 'bookmarks', 'downloads'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'history';
   $('filter').value = '';
-  if (view === 'bookmarks') render();
+  if (view === 'bookmarks') { render(); wantIcons(loadBookmarks().map((b) => b.url)); }
   else onyxSend('data', view);
 }
 addEventListener('hashchange', show);
