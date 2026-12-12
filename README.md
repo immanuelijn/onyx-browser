@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.7.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-0.7.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
@@ -57,7 +57,7 @@
 
 ### Windows
 
-1. Download **[Onyx-Setup-0.7.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.7.0.exe)** (190 MB) and run it.
+1. Download **[Onyx-Setup-0.7.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-0.7.0.exe)** (190 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
 3. Click **Install Onyx**, then **Open Onyx**.
 
