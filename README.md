@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.1.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 <br>
@@ -33,7 +33,7 @@
 
 ## Install
 
-1. Download **[TP-Setup-0.3.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.0.exe)** (198 MB) and run it.
+1. Download **[TP-Setup-0.3.1.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.1.exe)** (198 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because TP isn't code-signed.
 
 TP installs to `%LOCALAPPDATA%\Programs\TP` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates TP and keeps your logins.

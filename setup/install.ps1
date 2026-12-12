@@ -4,8 +4,13 @@ $ErrorActionPreference = 'Stop'
 
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\TP'
 
-if (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dest\*" }) {
-    throw 'TP is running. Close all TP windows, then run setup again.'
+# TP (or TP Lite) still running, including background processes, would lock its files.
+$running = { Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dest\*" } }
+if (& $running) {
+    Read-Host 'TP is open. Press Enter to close it and continue (or close this window to cancel)'
+    & $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    if (& $running) { throw 'TP could not be closed. Restart your PC, then run setup again.' }
 }
 
 Write-Host 'Installing TP...'
