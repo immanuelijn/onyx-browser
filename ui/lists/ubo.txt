@@ -20909,10 +20909,7 @@ pinterest.com##a[href*="&epik="]:upward([data-grid-item])
 ! pinterest.*##[data-grid-item]:has([data-test-pin-id] [data-test-id^="one-tap-desktop"] > a[href^="http"][rel="nofollow"])
 ! https://github.com/uBlockOrigin/uAssets/issues/25614#issuecomment-7389746723
 pinterest.com##+js(json-edit, ..data.*[?.story_pin_data.has_affiliate_products==true])
-pinterest.com##+js(trusted-replace-node-text, script, '/\{"node_id":.+?"[0-9a-z]{8}":"[-+\/0-9A-Z_a-z]{2800,}",/g', , includes, otaData)
-pinterest.com##+js(trusted-replace-xhr-response, '/\{"node_id":.+?"[0-9a-z]{8}":"[-+\/0-9A-Z_a-z]{2800,}"\},/g', , /\/get\//)
-pinterest.com##+js(trusted-replace-node-text, script, '/\{"node_id":.+?"[0-9a-z]{8}":"[-+\/0-9A-Z_a-z]{2800,}"\]/', ], includes, otaData)
-pinterest.com##+js(trusted-replace-xhr-response, '/\{"node_id":.+?"[0-9a-z]{8}":"[-+\/0-9A-Z_a-z]{2800,}"\}\]/', ], /\/get\//)
+pinterest.com##+js(json-edit, '$..data.*[?@./^[a-z0-9]{8}$/=/^[+\/\w-]{2800,}/]')
 pinterest.com##+js(edit-inbound-object, Object.getPrototypeOf, 0, .payload.response.resource_response.data.*[?.is_promoted==true])
 ! https://www.reddit.com/r/uBlockOrigin/comments/1cnhfyd/ublock_detected_on_pinterest_today_firefox/
 @@||pinterest.com^$ghide
@@ -41462,7 +41459,7 @@ pahe.ink##+js(set, history.pushState, noopFunc)
 @@*$xhr,image,script,frame,stylesheet,1p,domain=intercelestial.com|teknoasian.com|linegee.net|pahe.plus
 @@*$ghide,domain=intercelestial.com|teknoasian.com|linegee.net|pahe.plus
 $script,1p,replace=/^\(function\(.*?\(\)\}catch\([a-zA-Z0-9]{1,3}\)\{\}\}\)\(window\,document\)\;//s,domain=intercelestial.com|pahe.plus
-$script,1p,replace=/(?:(?<=([\w\x24]+)=[\w\x24]+\[([\w\x24]+)\];)(?=if\(\1\)return;[\w\x24]+\[\2\]=)|(?=if\([\w\x24]+\[([\w\x24]+)\]\)return;[\w\x24]+\[\3\]=))/return 1;/g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
+$script,1p,replace=/(?:(?<=([\w\x24]+)=[\w\x24]+\[([\w\x24]+)\];(?:[\w\x24]+\[[\w\x24]+\]=!!\[\];)?)(?=if\(\1\)return;[\w\x24]+\[\2\]=)|(?=if\([\w\x24]+\[([\w\x24]+)\]\)return;[\w\x24]+\[\3\]=))/return 1;/g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
 pahe.plus##footer, .text-left, #link-view > [href], .box-main > [href]
 pahe.plus##+js(set, blurred, false)
 ! Old Probably Dead
@@ -41491,12 +41488,7 @@ pahe.plus,intercelestial.com##+js(trusted-suppress-native-method, Document.proto
 pahe.plus,intercelestial.com##+js(aopr, HTMLAreaElement.prototype.href)
 pahe.plus,intercelestial.com##+js(aopr, HTMLIFrameElement.prototype.contentDocument)
 pahe.plus,intercelestial.com##+js(aeld, /^(?:pointerdown|pointerup|touchstart|touchend|mousedown|mouseup|click)$/, native code)
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, MouseEvent, 1, json:{"bubbles":true,"cancelable":true})
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, PointerEvent, 1, json:{"bubbles":true,"cancelable":true})
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, WheelEvent, 1, json:{"bubbles":true,"cancelable":true})
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, DragEvent, 1, json:{"bubbles":true,"cancelable":true})
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, MouseEvent.prototype.initMouseEvent, 9, false)
-intercelestial.com,pahe.plus##+js(trusted-replace-argument, MouseEvent.prototype.initMouseEvent, 12, false)
+intercelestial.com,pahe.plus##+js(trusted-suppress-native-method, MouseEvent, /^click$/, abort)
 linegee.net,intercelestial.com,teknoasian.com##.right-sidebar.penci_sidebar.container,.penci-home-popular-posts.container,p,ul,li,[href*="s0-greate"],#sidebar,.post-pagination,.single-breadcrumb.penci-breadcrumb.container,.penci-move-title-above.post-image,#footer-section, .post-related, #comments, .post-share.tags-share-box, .alignleft.wp-caption
 linegee.net,intercelestial.com,teknoasian.com,pahe.plus##+js(nowoif)
 linegee.net,intercelestial.com,teknoasian.com,pahe.plus##[style*="display: block !important;"]:shadow([id])
@@ -41510,13 +41502,19 @@ intercelestial.com##^script[src*="~"]
 intercelestial.com,pahe.plus##^script[src*="/res/"]
 intercelestial.com,pahe.plus##^script[onerror*="iatserver"]
 intercelestial.com,pahe.plus##^script:has-text(/window\.__(?:s[a-z0-9]*|p[0-9]+)=/)
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, Element.prototype.attachShadow, /object/, abort, !/challenges\.cloudflare\.com|hcaptcha|recaptcha/)
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, URL.createObjectURL, /object/, abort)
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html > *:matches-attr(/^data-c[0-9a-f]{8}-[a-z]+$/):remove()
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##body > *:matches-attr(/^data-c[0-9a-f]{8}-[a-z]+$/):remove()
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, Element.prototype.attachShadow, /^/, abort, !/challenges\.cloudflare\.com|hcaptcha|recaptcha/)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, URL.createObjectURL, /^/, abort)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, Element.prototype.setHTMLUnsafe, /^/, abort)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-suppress-native-method, Document.parseHTMLUnsafe, /^/, abort)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-prevent-dom-bypass, Node.prototype.appendChild, Element.prototype.attachShadow)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-prevent-dom-bypass, Node.prototype.appendChild, Element.prototype.setHTMLUnsafe)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(trusted-prevent-dom-bypass, Node.prototype.appendChild, Document.parseHTMLUnsafe)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html > :not(head):not(body):not(iframe)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html > *:matches-attr(/^data-c[0-9a-f]{8}-[a-z]+$/)
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##body > *:matches-attr(/^data-c[0-9a-f]{8}-[a-z]+$/)
 intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##[role="dialog"][aria-label*="AdBlock" i]:remove()
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html > *:has(> [role="alertdialog"][aria-modal="true"]):remove()
-intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##body > *:has(> [role="alertdialog"][aria-modal="true"]):remove()
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html > *:has(> [role="alertdialog"])
+intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##body > *:has(> [role="alertdialog"])
 intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##html:style(overflow: auto !important)
 intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##body:style(overflow: auto !important)
 intercelestial.com,pahe.plus,srnky.com,clksz.com,aii.sh,lnbzi.com,tpi.li,oii.la##+js(set-constant, document.prerendering, true)
@@ -41554,7 +41552,7 @@ financeguidz.com,techbixby.com,healthylifez.com,policiesreview.com,hosttbuzz.com
 ||aii.sh/webroot/cloud_theme/img/downloadbaner.png
 @@*$ghide,domain=aii.sh|lnbzi.com|clksz.com|tpi.li|oii.la|srnky.com
 @@.js$xhr,domain=aii.sh|lnbzi.com|clksz.com|tpi.li|oii.la|srnky.com
-$script,1p,replace=/(\\[a-z0-9]{3}){3,}//g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
+$script,1p,replace=/function\s*\(\s*\)\s*\{\s*\(function\s*\(\s*\)\s*\{\s*var/function(){return;(function(){return; var/g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
 $script,1p,replace=/(?<=\)\{)(?=try\{(?:var|const|let) [\w\x24]+=-?parseInt\()/break;/g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
 $script,1p,replace=/(?<=[\w\x24]+=function\(\)\{)(?=return [\w\x24]+;\})/throw 0;/g,domain=clksz.com|srnky.com|intercelestial.com|pahe.plus|aii.sh|lnbzi.com|tpi.li|oii.la
 
@@ -44901,9 +44899,6 @@ fcportables.com,filecatchers.com##+js(rmnt, script, /\\x|0X|0x|void function/)
 ||analytics.aryplus.tv^
 
 ! https://github.com/uBlockOrigin/uAssets/discussions/35401
-
-! merkur.de snowplow tracking
-/fdn/bootstrap/|$script
 
 ! https://github.com/uBlockOrigin/uAssets/issues/35649
 ||nuvorel.top/__sr_live/beat

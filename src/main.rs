@@ -3,5 +3,5 @@
 
 fn main() {
     let args = cef::args::Args::new();
-    std::process::exit(tp::app::run(&args, std::ptr::null_mut()));
+    std::process::exit(onyx::app::run(&args, std::ptr::null_mut()));
 }

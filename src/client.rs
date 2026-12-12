@@ -1,12 +1,12 @@
-//! CEF callbacks for TP's toolbar and web pages, plus the window/view delegates.
+//! CEF callbacks for Onyx's toolbar and web pages, plus the window/view delegates.
 
-use crate::{app, browser, shields};
+use crate::{app, browser, renderer, shields, store};
 use cef::*;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// TP's own toolbar page.
+    /// Onyx's own toolbar page.
     Toolbar,
     /// Web pages: tabs, popups and DevTools.
     Content,
@@ -17,7 +17,12 @@ type OsEvent = sys::MSG;
 #[cfg(not(target_os = "windows"))]
 type OsEvent = sys::XEvent;
 
-const MENU_INSPECT: i32 = 26500; // MENU_ID_USER_FIRST
+// Page context menu items (MENU_ID_USER_FIRST and up).
+const MENU_INSPECT: i32 = 26500;
+const MENU_LINK_TAB: i32 = 26501;
+const MENU_LINK_PRIVATE: i32 = 26502;
+const MENU_SEARCH: i32 = 26503;
+const MENU_IMAGE_TAB: i32 = 26504;
 
 // Key codes and modifier flags as CEF reports them (Windows virtual-key codes).
 const SHIFT: u32 = 1 << 1;
@@ -28,6 +33,24 @@ const ALT: u32 = 1 << 3;
 pub fn ui_task(f: impl FnOnce() + Send + 'static) {
     let mut task = ClosureTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
     post_task(ThreadId::UI, Some(&mut task));
+}
+
+/// Runs `f` on the UI thread after `ms` milliseconds.
+pub fn ui_task_later(ms: i64, f: impl FnOnce() + Send + 'static) {
+    let mut task = ClosureTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
+    post_delayed_task(ThreadId::UI, Some(&mut task), ms);
+}
+
+static RENDER_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Updates the toolbar soon, at most a few times a second (blocked counts change very often).
+fn render_soon() {
+    if !RENDER_QUEUED.swap(true, Ordering::AcqRel) {
+        ui_task_later(250, || {
+            RENDER_QUEUED.store(false, Ordering::Release);
+            browser::render();
+        });
+    }
 }
 
 type Closure = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
@@ -46,7 +69,7 @@ wrap_task! {
     }
 }
 
-/// CEF hands back owned UTF-16 strings; TP works with Rust strings.
+/// CEF hands back owned UTF-16 strings; Onyx works with Rust strings.
 pub fn owned(value: CefStringUserfree) -> String {
     CefString::from(&value).to_string()
 }
@@ -56,7 +79,7 @@ fn text(value: Option<&CefString>) -> String {
 }
 
 wrap_client! {
-    pub struct TpClient {
+    pub struct OnyxClient {
         kind: Kind,
     }
 
@@ -85,6 +108,9 @@ wrap_client! {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             (self.kind == Kind::Content).then(TpContextMenuHandler::new)
         }
+        fn find_handler(&self) -> Option<FindHandler> {
+            (self.kind == Kind::Content).then(OnyxFindHandler::new)
+        }
     }
 }
 
@@ -96,16 +122,30 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = text(title);
-            if let Some(browser) = browser {
-                browser::update_tab(browser, |t| t.title = title);
+            let Some(browser) = browser else { return };
+            if !browser::is_private(browser) {
+                if let Some(frame) = browser.main_frame() {
+                    store::set_title(&owned(frame.url()), &title);
+                }
             }
+            browser::update_tab(browser, |t| t.title = title);
         }
 
         fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             if frame.is_main() != 0 {
                 let url = text(url);
+                if !browser::is_private(browser) && browser::tab_id(browser).is_some() {
+                    store::add_visit(&url);
+                }
                 browser::update_tab(browser, |t| t.url = url);
+            }
+        }
+
+        /// A page (usually a video) asks for full screen, or leaves it.
+        fn on_fullscreen_mode_change(&self, _browser: Option<&mut Browser>, fullscreen: ::std::os::raw::c_int) {
+            if self.kind == Kind::Content {
+                browser::set_fullscreen(fullscreen != 0);
             }
         }
 
@@ -116,7 +156,7 @@ wrap_display_handler! {
             }
         }
 
-        /// TP's own pages talk to the browser with `console.log("tp:<command> <argument>")`.
+        /// Onyx's own pages talk to the browser with `console.log("onyx:<command> <argument>")`.
         fn on_console_message(
             &self,
             browser: Option<&mut Browser>,
@@ -132,15 +172,13 @@ wrap_display_handler! {
                 }
                 return 1; // keep Shields' messages out of the page's console
             }
-            let Some(command) = message.strip_prefix("tp:") else { return 0 };
-            // Web pages can log "tp:" too: only obey the toolbar and TP's own pages.
-            let page_url = browser
-                .and_then(|b| b.main_frame())
-                .map(|f| owned(f.url()))
-                .unwrap_or_default();
+            let Some(command) = message.strip_prefix("onyx:") else { return 0 };
+            // Web pages can log "onyx:" too: only obey the toolbar and Onyx's own pages.
+            let source = browser.cloned();
+            let page_url = source.as_ref().and_then(|b| b.main_frame()).map(|f| owned(f.url())).unwrap_or_default();
             if self.kind == Kind::Toolbar || browser::is_ui_url(&page_url) {
                 let command = command.to_string();
-                ui_task(move || browser::command(&command));
+                ui_task(move || browser::command(&command, source));
             }
             1
         }
@@ -166,14 +204,20 @@ wrap_life_span_handler! {
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             // Login popups (window.open with a size) must stay real windows so the site can
-            // talk to them; links opening "in a new tab" become TP tabs.
-            let as_window = target_disposition == WindowOpenDisposition::NEW_POPUP
-                || target_disposition == WindowOpenDisposition::NEW_WINDOW;
-            browser::with(|s| s.popup_as_window = as_window);
+            // talk to them; links opening "in a new tab" become Onyx tabs.
+            let popup = match target_disposition {
+                WindowOpenDisposition::NEW_POPUP | WindowOpenDisposition::NEW_WINDOW => browser::Popup::Window,
+                WindowOpenDisposition::NEW_BACKGROUND_TAB => browser::Popup::BackgroundTab,
+                _ => browser::Popup::ForegroundTab,
+            };
+            browser::with(|s| s.popup = popup);
+            if let Some(extra_info) = extra_info {
+                *extra_info = renderer::to_dictionary(&shields::config());
+            }
             0
         }
 
@@ -182,7 +226,7 @@ wrap_life_span_handler! {
         }
 
         fn do_close(&self, browser: Option<&mut Browser>) -> ::std::os::raw::c_int {
-            // Tabs are removed by TP itself, so a page calling window.close() can't close the window.
+            // Tabs are removed by Onyx itself, so a page calling window.close() can't close the window.
             let tab = browser.and_then(|b| browser::tab_id(b));
             match tab {
                 Some(id) => {
@@ -242,7 +286,7 @@ wrap_keyboard_handler! {
     impl KeyboardHandler {
         fn on_pre_key_event(
             &self,
-            browser: Option<&mut Browser>,
+            _browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
             _os_event: Option<&mut OsEvent>,
             _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>,
@@ -251,28 +295,13 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            let mods = event.modifiers & (SHIFT | CTRL | ALT);
-            let command = match (mods, event.windows_key_code) {
-                (CTRL, 0x54) => "new",                        // Ctrl+T
-                (CTRL, 0x57) | (CTRL, 0x73) => "close-active", // Ctrl+W, Ctrl+F4
-                (CTRL, 0x4C) | (ALT, 0x44) => "address",      // Ctrl+L, Alt+D
-                (CTRL, 0x09) => "next-tab",                   // Ctrl+Tab
-                (m, 0x09) if m == CTRL | SHIFT => "prev-tab",
-                (0, 0x74) | (CTRL, 0x52) => "reload",          // F5, Ctrl+R
-                (ALT, 0x25) => "back",                        // Alt+Left
-                (ALT, 0x27) => "forward",                     // Alt+Right
-                (0, 0x7B) => "devtools",                      // F12
-                (m, 0x49) if m == CTRL | SHIFT => "devtools", // Ctrl+Shift+I
-                (CTRL, 0x50) => "print",                      // Ctrl+P
-                _ => return 0,
-            };
-            let browser = browser.cloned();
-            ui_task(move || match command {
-                "close-active" => {
-                    let active = browser::with(|s| s.active);
-                    browser::close_tab(active);
-                }
+            let Some(command) = shortcut(event.modifiers & (SHIFT | CTRL | ALT), event.windows_key_code) else { return 0 };
+            if command == "exit-fullscreen" && !browser::with(|s| s.fullscreen) {
+                return 0; // Esc belongs to the page
+            }
+            ui_task(move || match command.as_str() {
                 "address" => browser::focus_address_bar(),
+                "exit-fullscreen" => browser::set_fullscreen(false),
                 "next-tab" | "prev-tab" => {
                     let next = browser::with(|s| {
                         let i = s.tabs.iter().position(|t| t.id == s.active)?;
@@ -282,16 +311,60 @@ wrap_keyboard_handler! {
                     });
                     next.into_iter().for_each(browser::activate);
                 }
-                "print" => {
-                    if let Some(host) = browser.and_then(|b| b.host()) {
-                        host.print();
-                    }
+                tab if tab.starts_with("tab-") => {
+                    // Ctrl+1..8: that tab; Ctrl+9: the last one.
+                    let n: usize = tab[4..].parse().unwrap_or(1);
+                    let id = browser::with(|s| if n == 9 { s.tabs.last() } else { s.tabs.get(n - 1) }.map(|t| t.id));
+                    id.into_iter().for_each(browser::activate);
                 }
-                other => browser::command(other),
+                other => browser::command(other, None),
             });
             1
         }
     }
+}
+
+/// Onyx's keyboard shortcuts (Windows virtual-key codes), as commands.
+fn shortcut(mods: u32, key: i32) -> Option<String> {
+    let command = match (mods, key) {
+        (CTRL, 0x54) => "new",                                   // Ctrl+T
+        (m, 0x4E) if m == CTRL | SHIFT => "private",             // Ctrl+Shift+N
+        (m, 0x54) if m == CTRL | SHIFT => "reopen",              // Ctrl+Shift+T
+        (CTRL, 0x57) | (CTRL, 0x73) => "close-active",           // Ctrl+W, Ctrl+F4
+        (CTRL, 0x4C) | (ALT, 0x44) | (0, 0x75) => "address",     // Ctrl+L, Alt+D, F6
+        (CTRL, 0x09) | (CTRL, 0x22) => "next-tab",               // Ctrl+Tab, Ctrl+PageDown
+        (m, 0x09) if m == CTRL | SHIFT => "prev-tab",
+        (CTRL, 0x21) => "prev-tab",                              // Ctrl+PageUp
+        (CTRL, k @ 0x31..=0x39) => return Some(format!("tab-{}", k - 0x30)), // Ctrl+1..9
+        (0, 0x74) | (CTRL, 0x52) => "reload",                    // F5, Ctrl+R
+        (SHIFT, 0x74) | (CTRL, 0x74) => "hard-reload",           // Shift+F5, Ctrl+F5
+        (m, 0x52) if m == CTRL | SHIFT => "hard-reload",         // Ctrl+Shift+R
+        (ALT, 0x25) => "back",                                   // Alt+Left
+        (ALT, 0x27) => "forward",                                // Alt+Right
+        (ALT, 0x24) => "home",                                   // Alt+Home
+        (0, 0x7B) => "devtools",                                 // F12
+        (m, 0x49) if m == CTRL | SHIFT => "devtools",            // Ctrl+Shift+I
+        (CTRL, 0x55) => "view-source",                           // Ctrl+U
+        (CTRL, 0x50) => "print",                                 // Ctrl+P
+        (CTRL, 0x46) => "find-open",                             // Ctrl+F
+        (0, 0x72) | (CTRL, 0x47) => "find-next",                 // F3, Ctrl+G
+        (SHIFT, 0x72) => "find-prev",                            // Shift+F3
+        (m, 0x47) if m == CTRL | SHIFT => "find-prev",           // Ctrl+Shift+G
+        (CTRL, 0x44) => "bookmark",                              // Ctrl+D
+        (CTRL, 0x48) => "open history",                          // Ctrl+H
+        (CTRL, 0x4A) => "open downloads",                        // Ctrl+J
+        (m, 0x4F) if m == CTRL | SHIFT => "open bookmarks",      // Ctrl+Shift+O
+        (m, 0x2E) if m == CTRL | SHIFT => "open settings",       // Ctrl+Shift+Delete
+        (CTRL, 0xBB) | (CTRL, 0x6B) => "zoom-in",                // Ctrl+=, Ctrl+numpad +
+        (m, 0xBB) if m == CTRL | SHIFT => "zoom-in",             // Ctrl++
+        (CTRL, 0xBD) | (CTRL, 0x6D) => "zoom-out",               // Ctrl+-, Ctrl+numpad -
+        (CTRL, 0x30) | (CTRL, 0x60) => "zoom-reset",             // Ctrl+0
+        (0, 0x7A) => "fullscreen",                               // F11
+        (0, 0x1B) => "exit-fullscreen",                          // Esc (only while full screen)
+        (CTRL, 0x4D) => "mute-active",                           // Ctrl+M
+        _ => return None,
+    };
+    Some(command.into())
 }
 
 wrap_drag_handler! {
@@ -376,7 +449,7 @@ wrap_resource_request_handler! {
     struct ShieldsHandler;
 
     impl ResourceRequestHandler {
-        /// Ad and tracker blocking. Runs on the network thread, so no TP state here.
+        /// Ad and tracker blocking. Runs on the network thread, so no browser::State here.
         fn on_before_resource_load(
             &self,
             browser: Option<&mut Browser>,
@@ -385,8 +458,25 @@ wrap_resource_request_handler! {
             _callback: Option<&mut Callback>,
         ) -> ReturnValue {
             let Some(request) = request else { return ReturnValue::CONTINUE };
+            let browser_id = browser.as_ref().map(|b| b.identifier());
+            let url = owned(request.url());
+            if request.resource_type() == ResourceType::MAIN_FRAME {
+                // A new page: never block it, but count from zero and clean tracking from its address.
+                if let Some(id) = browser_id {
+                    shields::reset_page(id);
+                    render_soon();
+                }
+                if shields::strips_links(&url) {
+                    if let Some(clean) = shields::strip_tracking(&url) {
+                        request.set_url(Some(&CefString::from(clean.as_str())));
+                    }
+                }
+                if shields::sends_gpc(&url) {
+                    request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
+                }
+                return ReturnValue::CONTINUE;
+            }
             let kind = match request.resource_type() {
-                ResourceType::MAIN_FRAME => return ReturnValue::CONTINUE, // never block the page itself
                 ResourceType::SUB_FRAME => "sub_frame",
                 ResourceType::STYLESHEET => "stylesheet",
                 ResourceType::SCRIPT | ResourceType::WORKER | ResourceType::SHARED_WORKER => "script",
@@ -402,11 +492,17 @@ wrap_resource_request_handler! {
                 .and_then(|b| b.main_frame())
                 .map(|f| owned(f.url()))
                 .unwrap_or_default();
-            if shields::should_block(&owned(request.url()), &page, kind) {
-                ReturnValue::CANCEL
-            } else {
-                ReturnValue::CONTINUE
+            if shields::should_block(&url, &page, kind) {
+                if let Some(id) = browser_id {
+                    shields::count_block(id);
+                    render_soon();
+                }
+                return ReturnValue::CANCEL;
             }
+            if shields::sends_gpc(&page) {
+                request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
+            }
+            ReturnValue::CONTINUE
         }
     }
 }
@@ -428,7 +524,7 @@ wrap_download_handler! {
         fn on_before_download(
             &self,
             _browser: Option<&mut Browser>,
-            _download_item: Option<&mut DownloadItem>,
+            download_item: Option<&mut DownloadItem>,
             suggested_name: Option<&CefString>,
             callback: Option<&mut BeforeDownloadCallback>,
         ) -> ::std::os::raw::c_int {
@@ -441,6 +537,20 @@ wrap_download_handler! {
                 .unwrap_or_else(|| "download".into());
             let path = unique_path(&app::downloads_dir(), &name);
             callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
+            if let Some(item) = download_item {
+                let download = browser::Download {
+                    id: item.id(),
+                    name: name.clone(),
+                    path: path.to_string_lossy().into_owned(),
+                    url: owned(item.url()),
+                    received: 0,
+                    total: item.total_bytes(),
+                    done: false,
+                    canceled: false,
+                    time: store::now(),
+                };
+                browser::with(|s| s.downloads.push(download));
+            }
             browser::toast(&format!("Downloading {name}"));
             1
         }
@@ -452,13 +562,15 @@ wrap_download_handler! {
             _callback: Option<&mut DownloadItemCallback>,
         ) {
             let Some(item) = download_item else { return };
-            if item.is_complete() == 0 {
-                return;
-            }
             let id = item.id();
+            let (complete, canceled) = (item.is_complete() != 0, item.is_canceled() != 0);
             let first_time = browser::with(|s| {
-                let new = !s.finished_downloads.contains(&id);
-                s.finished_downloads.push(id);
+                let Some(d) = s.downloads.iter_mut().find(|d| d.id == id) else { return false };
+                let new = complete && !d.done;
+                d.received = item.received_bytes();
+                d.total = item.total_bytes();
+                d.done = complete;
+                d.canceled = canceled;
                 new
             });
             if first_time {
@@ -488,13 +600,27 @@ wrap_context_menu_handler! {
             &self,
             _browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
+            params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
-            if let Some(model) = model {
-                model.add_separator();
-                model.add_item(MENU_INSPECT, Some(&CefString::from("Inspect")));
+            let (Some(model), Some(params)) = (model, params) else { return };
+            let add = |id, label: &str| model.add_item(id, Some(&CefString::from(label)));
+            model.add_separator();
+            if !owned(params.link_url()).is_empty() {
+                add(MENU_LINK_TAB, "Open link in new tab");
+                add(MENU_LINK_PRIVATE, "Open link in private tab");
             }
+            if params.media_type() == ContextMenuMediaType::IMAGE && owned(params.source_url()).starts_with("http") {
+                add(MENU_IMAGE_TAB, "Open image in new tab");
+            }
+            let selection = owned(params.selection_text());
+            if !selection.trim().is_empty() {
+                let engine = browser::with(|s| s.search_engine());
+                let short: String = selection.trim().chars().take(24).collect();
+                let more = if selection.trim().chars().count() > 24 { "…" } else { "" };
+                add(MENU_SEARCH, &format!("Search {} for “{short}{more}”", browser::search_name(&engine)));
+            }
+            add(MENU_INSPECT, "Inspect");
         }
 
         fn on_context_menu_command(
@@ -506,11 +632,39 @@ wrap_context_menu_handler! {
             _event_flags: EventFlags,
         ) -> ::std::os::raw::c_int {
             let (Some(browser), Some(params)) = (browser, params) else { return 0 };
-            if command_id != MENU_INSPECT {
-                return 0;
+            let private = browser::is_private(browser);
+            let open = move |url: String, private: bool| ui_task(move || browser::open_tab(&url, private, browser::after_active(), false));
+            match command_id {
+                MENU_INSPECT => browser::show_dev_tools(browser, Some(Point { x: params.xcoord(), y: params.ycoord() })),
+                MENU_LINK_TAB => open(owned(params.link_url()), private),
+                MENU_LINK_PRIVATE => open(owned(params.link_url()), true),
+                MENU_IMAGE_TAB => open(owned(params.source_url()), private),
+                MENU_SEARCH => {
+                    let engine = browser::with(|s| s.search_engine());
+                    let url = browser::search_url(&engine, owned(params.selection_text()).trim());
+                    ui_task(move || browser::open_tab(&url, private, browser::after_active(), true));
+                }
+                _ => return 0,
             }
-            browser::show_dev_tools(browser, Some(Point { x: params.xcoord(), y: params.ycoord() }));
             1
+        }
+    }
+}
+
+wrap_find_handler! {
+    struct OnyxFindHandler;
+
+    impl FindHandler {
+        fn on_find_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            _identifier: ::std::os::raw::c_int,
+            count: ::std::os::raw::c_int,
+            _selection_rect: Option<&Rect>,
+            active_match_ordinal: ::std::os::raw::c_int,
+            _final_update: ::std::os::raw::c_int,
+        ) {
+            browser::find_result(active_match_ordinal, count);
         }
     }
 }
@@ -518,7 +672,7 @@ wrap_context_menu_handler! {
 // ---------- Views delegates ----------
 
 wrap_browser_view_delegate! {
-    pub struct TpBrowserViewDelegate {
+    pub struct OnyxBrowserViewDelegate {
         devtools: bool,
     }
 
@@ -527,17 +681,24 @@ wrap_browser_view_delegate! {
     impl BrowserViewDelegate {
         fn on_popup_browser_view_created(
             &self,
-            _browser_view: Option<&mut BrowserView>,
+            browser_view: Option<&mut BrowserView>,
             popup_browser_view: Option<&mut BrowserView>,
             is_devtools: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             let Some(popup) = popup_browser_view.cloned() else { return 0 };
-            let as_window = is_devtools != 0 || browser::with(|s| std::mem::take(&mut s.popup_as_window));
-            if as_window {
+            let kind = browser::with(|s| std::mem::take(&mut s.popup));
+            if is_devtools != 0 || kind == browser::Popup::Window {
                 window_create_top_level(Some(&mut PopupWindowDelegate::new(popup, is_devtools != 0)));
-            } else {
-                browser::add_tab_view(popup, "");
+                return 1;
             }
+            // New tabs from a page open right after it, in its (private or normal) session.
+            let opener = browser_view.and_then(|v| v.browser());
+            let opener_tab = opener.as_ref().and_then(browser::tab_id);
+            let (private, position) = browser::with(|s| {
+                let i = s.tabs.iter().position(|t| Some(t.id) == opener_tab);
+                (i.is_some_and(|i| s.tabs[i].private), i.map(|i| i + 1))
+            });
+            browser::add_tab_view(popup, "", private, position, kind == browser::Popup::ForegroundTab);
             1
         }
 
@@ -548,11 +709,11 @@ wrap_browser_view_delegate! {
             _client: Option<&mut Client>,
             is_devtools: ::std::os::raw::c_int,
         ) -> Option<BrowserViewDelegate> {
-            Some(TpBrowserViewDelegate::new(is_devtools != 0))
+            Some(OnyxBrowserViewDelegate::new(is_devtools != 0))
         }
 
         fn browser_runtime_style(&self) -> RuntimeStyle {
-            // TP draws all browser UI itself; CEF only supports DevTools in Chrome style.
+            // Onyx draws all browser UI itself; CEF only supports DevTools in Chrome style.
             if self.devtools { RuntimeStyle::CHROME } else { RuntimeStyle::ALLOY }
         }
     }
@@ -563,7 +724,8 @@ wrap_window_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 1280, height: 820 }
+            let saved = store::load::<store::WindowSize>("window.json").filter(|w| w.width >= 400 && w.height >= 300);
+            saved.map(|w| Size { width: w.width, height: w.height }).unwrap_or(Size { width: 1280, height: 820 })
         }
     }
 
@@ -576,19 +738,34 @@ wrap_window_delegate! {
             }
         }
 
+        fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
+            let maximized = store::load::<store::WindowSize>("window.json").is_some_and(|w| w.maximized);
+            if maximized { ShowState::MAXIMIZED } else { ShowState::NORMAL }
+        }
+
         fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
             browser::render(); // updates the maximize/restore button
         }
 
         fn is_frameless(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
-            1 // TP's toolbar is the title bar
+            1 // Onyx's toolbar is the title bar
         }
 
         fn can_resize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
 
-        fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
+        fn can_close(&self, window: Option<&mut Window>) -> ::std::os::raw::c_int {
+            if let Some(window) = window.filter(|_| !browser::with(|s| s.closing)) {
+                // Remember the size for next time (the normal size, not the maximized one).
+                let mut size = store::load::<store::WindowSize>("window.json").unwrap_or_default();
+                size.maximized = window.is_maximized() != 0;
+                if !size.maximized && !browser::with(|s| s.fullscreen) {
+                    let bounds = window.bounds();
+                    (size.width, size.height) = (bounds.width, bounds.height);
+                }
+                store::save("window.json", &size);
+            }
             browser::close_all_tabs() as _
         }
 
@@ -616,7 +793,7 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
             let Some(window) = window else { return };
-            window.set_title(Some(&CefString::from(if self.devtools { "TP DevTools" } else { "TP" })));
+            window.set_title(Some(&CefString::from(if self.devtools { "Onyx DevTools" } else { "Onyx" })));
             window.add_child_view(Some(&mut View::from(&self.view)));
             window.show();
         }
@@ -663,7 +840,7 @@ fn hide_generic_ads(browser: Option<&mut Browser>, report: &str) {
         return;
     }
     let Ok(css) = serde_json::to_string(&css) else { return };
-    let code = format!("window.__tpShields && window.__tpShields({css});");
+    let code = format!("window.__onyxShields && window.__onyxShields({css});");
     frame.execute_java_script(Some(&CefString::from(code.as_str())), Some(&CefString::from(url.as_str())), 0);
 }
 
@@ -689,7 +866,7 @@ mod tests {
 
     #[test]
     fn downloads_never_overwrite() {
-        let dir = std::env::temp_dir().join("tp-unique-path-test");
+        let dir = std::env::temp_dir().join("onyx-unique-path-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("file.zip"), b"x").unwrap();
         assert_eq!(unique_path(&dir, "file.zip"), dir.join("file (1).zip"));

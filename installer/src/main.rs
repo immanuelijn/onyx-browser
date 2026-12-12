@@ -1,12 +1,12 @@
-// TP-Setup.exe: carries TP's files and runs install.ps1 with Windows' built-in PowerShell.
+// Onyx-Setup.exe: carries Onyx's files and runs install.ps1 with Windows' built-in PowerShell.
 use std::{env, fs, io, process::Command};
 
-// Built by package.sh: the contents of app/ (TP.exe, TP.dll, CEF runtime, ui/).
+// Built by package.sh: the contents of app/ (Onyx.exe, onyx.dll, CEF runtime, ui/).
 const PAYLOAD: &[u8] = include_bytes!("../payload.zip");
 const SCRIPT: &str = include_str!("../../setup/install.ps1");
 
 fn main() {
-    println!("TP (True Privacy) setup\n");
+    println!("Onyx setup\n");
     if let Err(e) = run() {
         eprintln!("\nSetup failed: {e}");
     }
@@ -15,7 +15,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let dir = env::temp_dir().join("tp-setup");
+    let dir = env::temp_dir().join("onyx-setup");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let payload = dir.join("payload.zip");
     let script = dir.join("install.ps1");
@@ -25,7 +25,7 @@ fn run() -> Result<(), String> {
     let status = Command::new("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&script)
-        .env("TP_PAYLOAD", &payload)
+        .env("ONYX_PAYLOAD", &payload)
         .status()
         .map_err(|e| format!("could not start PowerShell: {e}"))?;
     let _ = fs::remove_dir_all(&dir);

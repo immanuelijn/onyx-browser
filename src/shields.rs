@@ -1,4 +1,5 @@
-//! TP Shields: ad/tracker blocking (Brave's adblock-rust) and fake-site (lookalike) detection.
+//! Onyx Shields: ad/tracker blocking (Brave's adblock-rust), link cleaning, per-site settings
+//! and fake-site (lookalike) detection.
 
 use adblock::{
     Engine,
@@ -6,30 +7,154 @@ use adblock::{
     request::Request,
     resources::{PermissionMask, Resource},
 };
-use std::{path::Path, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Mutex, OnceLock, RwLock, atomic::{AtomicU64, Ordering}},
+};
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+/// Settings the network and renderer threads need. Set from the user's preferences.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    /// Sites (registrable domains) where the user turned Shields off.
+    pub off: Vec<String>,
+    /// Send Global Privacy Control ("do not sell or share my data").
+    pub gpc: bool,
+    /// Remove tracking parameters (utm_*, fbclid, ...) from links.
+    pub strip: bool,
+    /// Block YouTube's video ads.
+    pub youtube: bool,
+}
+
+static CONFIG: RwLock<Config> = RwLock::new(Config { off: Vec::new(), gpc: true, strip: true, youtube: true });
+/// Goes up with every change, so page processes can tell new settings from old copies.
+pub static CONFIG_VERSION: AtomicU64 = AtomicU64::new(1);
+
+pub fn set_config(config: Config) {
+    if let Ok(mut c) = CONFIG.write() {
+        *c = config;
+        CONFIG_VERSION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn config() -> Config {
+    CONFIG.read().map(|c| c.clone()).unwrap_or_else(|e| e.into_inner().clone())
+}
+
+/// Host of an http(s) URL, lowercased.
+pub fn host_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// Shields are on for this page unless the user turned them off for its site.
+pub fn enabled_for(page_url: &str) -> bool {
+    let Some(host) = host_of(page_url) else { return true };
+    let domain = registrable_domain(&host);
+    CONFIG.read().map(|c| !c.off.contains(&domain)).unwrap_or(true)
+}
+
+/// Global Privacy Control header for requests from this page.
+pub fn sends_gpc(page_url: &str) -> bool {
+    CONFIG.read().is_ok_and(|c| c.gpc) && enabled_for(page_url)
+}
+
+/// Clean tracking parameters out of this address.
+pub fn strips_links(url: &str) -> bool {
+    CONFIG.read().is_ok_and(|c| c.strip) && enabled_for(url)
+}
+
+// ---------- Counting ----------
+
+/// Ads and trackers blocked, all time (saved in the profile).
+pub static TOTAL_BLOCKED: AtomicU64 = AtomicU64::new(0);
+static PAGE_BLOCKED: Mutex<Option<HashMap<i32, u32>>> = Mutex::new(None);
+
+/// Counts a blocked request for a tab (by CEF browser id).
+pub fn count_block(browser_id: i32) {
+    TOTAL_BLOCKED.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut map) = PAGE_BLOCKED.lock() {
+        *map.get_or_insert_with(HashMap::new).entry(browser_id).or_default() += 1;
+    }
+}
+
+/// Blocked on the page currently open in this tab.
+pub fn blocked_on_page(browser_id: i32) -> u32 {
+    PAGE_BLOCKED.lock().ok().and_then(|m| m.as_ref()?.get(&browser_id).copied()).unwrap_or(0)
+}
+
+/// A tab opened a new page (or closed): start counting from zero.
+pub fn reset_page(browser_id: i32) {
+    if let Ok(mut map) = PAGE_BLOCKED.lock() {
+        map.get_or_insert_with(HashMap::new).remove(&browser_id);
+    }
+}
+
+// ---------- Link cleaning ----------
+
+/// Parameters that only exist to track who clicked a link.
+const TRACKING_PARAMS: &[&str] = &[
+    "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "mc_eid", "igshid", "yclid",
+    "twclid", "ttclid", "_hsenc", "_hsmi", "mkt_tok", "oly_enc_id", "oly_anon_id", "vero_id", "rb_clickid",
+    "s_cid", "_openstat", "__s", "wickedid", "srsltid",
+];
+
+/// The URL without tracking parameters, or None if it has none.
+pub fn strip_tracking(url: &str) -> Option<String> {
+    let (base, rest) = url.split_once('?')?;
+    if base.contains('#') {
+        return None; // the "?" is inside the fragment
+    }
+    let (query, fragment) = match rest.split_once('#') {
+        Some((q, f)) => (q, Some(f)),
+        None => (rest, None),
+    };
+    let params: Vec<&str> = query.split('&').collect();
+    let kept: Vec<&str> = params
+        .iter()
+        .copied()
+        .filter(|p| {
+            let name = p.split('=').next().unwrap_or_default().to_ascii_lowercase();
+            !(name.starts_with("utm_") || TRACKING_PARAMS.contains(&name.as_str()))
+        })
+        .collect();
+    if kept.len() == params.len() {
+        return None;
+    }
+    let mut clean = base.to_string();
+    if !kept.is_empty() {
+        clean = format!("{clean}?{}", kept.join("&"));
+    }
+    if let Some(f) = fragment {
+        clean = format!("{clean}#{f}");
+    }
+    Some(clean)
+}
 
 /// Loads the bundled filter lists. Runs once at startup on a background thread;
 /// requests are let through until it finishes.
 pub fn load_lists(dir: &Path) {
     let mut filters = FilterSet::new(false);
     // uBlock Origin's own lists may use its "trusted" scriptlets; EasyList's may not.
-    for (name, trusted) in [("easylist.txt", false), ("easyprivacy.txt", false), ("ubo.txt", true)] {
+    let lists = [("easylist.txt", false), ("easyprivacy.txt", false), ("ubo.txt", true), ("cookies.txt", true)];
+    for (name, trusted) in lists {
         match std::fs::read_to_string(dir.join(name)) {
             Ok(list) => {
                 let permissions = if trusted { PermissionMask::from_bits(u8::MAX) } else { PermissionMask::default() };
                 filters.add_filter_list(list, ParseOptions { permissions, ..Default::default() });
             }
-            Err(e) => eprintln!("TP shields: cannot read {name}: {e}"),
+            Err(e) => eprintln!("Onyx shields: cannot read {name}: {e}"),
         }
     }
     let mut engine = Engine::new_with_filter_set(filters);
     // Scriptlets: the small scripts behind ##+js(...) rules, e.g. against YouTube ads.
     match std::fs::read_to_string(dir.join("resources.json")).map(|json| serde_json::from_str::<Vec<Resource>>(&json)) {
         Ok(Ok(resources)) => engine.use_resources(resources),
-        Ok(Err(e)) => eprintln!("TP shields: bad resources.json: {e}"),
-        Err(e) => eprintln!("TP shields: cannot read resources.json: {e}"),
+        Ok(Err(e)) => eprintln!("Onyx shields: bad resources.json: {e}"),
+        Err(e) => eprintln!("Onyx shields: cannot read resources.json: {e}"),
     }
     let _ = ENGINE.set(engine);
 }
@@ -37,7 +162,7 @@ pub fn load_lists(dir: &Path) {
 /// `kind` uses adblock's request type names (script, image, xhr, ...).
 pub fn should_block(url: &str, source_url: &str, kind: &str) -> bool {
     let Some(engine) = ENGINE.get() else { return false };
-    if !url.starts_with("http") {
+    if !url.starts_with("http") || !enabled_for(source_url) {
         return false;
     }
     match Request::new(url, source_url, kind, "GET") {
@@ -49,7 +174,7 @@ pub fn should_block(url: &str, source_url: &str, kind: &str) -> bool {
 // ---------- Cosmetic filtering (hiding ads that come from the page itself) ----------
 
 /// Console prefix the page script uses to send class and id names back for generic hiding.
-pub const COSMETIC_PREFIX: &str = "tp-cosmetic:";
+pub const COSMETIC_PREFIX: &str = "onyx-cosmetic:";
 
 /// One CSS rule per selector: a single invalid selector would void a combined rule.
 fn hide_css<'a>(selectors: impl IntoIterator<Item = &'a String>) -> String {
@@ -60,7 +185,7 @@ fn hide_css<'a>(selectors: impl IntoIterator<Item = &'a String>) -> String {
 /// Returns None for non-web pages or before the lists have loaded.
 pub fn page_scripts(url: &str, top_frame: bool) -> Option<(String, String)> {
     let engine = ENGINE.get()?;
-    if !url.starts_with("http") {
+    if !url.starts_with("http") || !enabled_for(url) {
         return None;
     }
     let resources = engine.url_cosmetic_resources(url);
@@ -83,14 +208,14 @@ pub fn generic_css(page_url: &str, classes: &[String], ids: &[String]) -> String
 /// Adds the hiding styles, then (top frame only) reports new class and id names as the page changes.
 const PAGE_JS: &str = r#"
 const [css, generic, prefix] = arguments;
-if (window.__tpShields) return;
-window.__tpShields = (text) => {
+if (window.__onyxShields) return;
+window.__onyxShields = (text) => {
   if (!text) return;
   const style = document.createElement('style');
   style.textContent = text;
   (document.head || document.documentElement).appendChild(style);
 };
-window.__tpShields(css);
+window.__onyxShields(css);
 if (!generic) return;
 const seenClasses = new Set(), seenIds = new Set();
 let newClasses = [], newIds = [], timer = 0;
@@ -224,6 +349,25 @@ mod tests {
         ] {
             assert_eq!(find_lookalike(host), None, "{host}");
         }
+    }
+
+    #[test]
+    fn strips_tracking_parameters() {
+        assert_eq!(strip_tracking("https://a.com/p?utm_source=x&id=5&fbclid=abc#top").as_deref(), Some("https://a.com/p?id=5#top"));
+        assert_eq!(strip_tracking("https://a.com/?gclid=1").as_deref(), Some("https://a.com/"));
+        assert_eq!(strip_tracking("https://a.com/?q=utm_source"), None);
+        assert_eq!(strip_tracking("https://a.com/#x?utm_source=1"), None);
+        assert_eq!(strip_tracking("https://a.com/"), None);
+    }
+
+    #[test]
+    fn per_site_shields() {
+        assert_eq!(host_of("https://user@Www.Example.com:8080/x?y").as_deref(), Some("www.example.com"));
+        assert_eq!(host_of("file:///C:/x"), None);
+        set_config(Config { off: vec!["example.org".into()], ..config() });
+        assert!(!enabled_for("https://news.example.org/a"));
+        assert!(enabled_for("https://example.com/"));
+        set_config(Config { off: vec![], ..config() });
     }
 
     #[test]

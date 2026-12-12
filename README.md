@@ -1,30 +1,34 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="TruePrivacy: a private browser for Windows that blocks ads, trackers and fake sites. Written in Rust." width="100%">
+  <img src=".github/assets/banner.png" alt="Onyx: a private browser for Windows that blocks ads, trackers, YouTube ads and fake sites. Written in Rust." width="100%">
 </p>
 
 <h3 align="center">Private by default. Quiet by design.</h3>
 
 <p align="center">
-  TP is a small, dark, Chromium-powered browser with its own interface.<br>
+  Onyx is a small, dark, Chromium-powered browser with its own interface.<br>
   No accounts. No telemetry. No Google search.
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.1.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.4.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src=".github/assets/showcase.png" alt="TP showing DuckDuckGo results, with three tabs open" width="100%">
+  <img src=".github/assets/showcase.png" alt="Onyx's new tab page with Shields stats, a clock, a search box and shortcuts" width="100%">
 </p>
 
 <p align="center">
-  <img src=".github/assets/features.png" alt="Fake-site warnings, Shields with 173,117 filter rules, and zero telemetry" width="100%">
+  <img src=".github/assets/features.png" alt="Fake-site warnings, Shields with 175,560 filter rules, and zero telemetry" width="100%">
 </p>
 
 <p align="center">
-  <img src=".github/assets/newtab.png" alt="TP's new tab page: a wave wallpaper, a clock, a glass search box and shortcuts" width="100%">
+  <img src=".github/assets/newtab.png" alt="The Customize panel: wallpapers, accent colors, clock and widget switches" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/settings.png" alt="Onyx settings: search engine, startup, Shields and privacy" width="100%">
 </p>
 
 <p align="center">
@@ -33,58 +37,109 @@
 
 ## Install
 
-1. Download **[TP-Setup-0.3.1.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.1.exe)** (198 MB) and run it.
-2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because TP isn't code-signed.
+1. Download **[Onyx-Setup-0.4.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.4.0.exe)** (190 MB) and run it.
+2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
 
-TP installs to `%LOCALAPPDATA%\Programs\TP` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates TP and keeps your logins.
+Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates Onyx and keeps your logins.
 
-## What TP does
+**Coming from TP?** Setup removes the old TP app and shortcut. On first start, Onyx moves your TP profile (logins, cookies, wallpaper) to `%LOCALAPPDATA%\Onyx`.
+
+## What Onyx does
+
+### Privacy and Shields
 
 |  |  |
 |---|---|
-| **Search** | DuckDuckGo, in its dark theme. Type words to search, or an address to go there. |
-| **Shields** | Blocks ads and trackers before they load, and hides the ones that come from the page itself, like DuckDuckGo's "Upgrade to our browser" popup. Uses [adblock-rust](https://github.com/brave/adblock-rust) with EasyList, EasyPrivacy and uBlock Origin's filters (173,117 rules). |
-| **New tab** | A clock, a glass search box, shortcuts, and ten wave wallpapers or your own photo (Customize, top right). Shortcuts are letter tiles, so the new tab page contacts no website. |
-| **Fake-site warnings** | Opening a lookalike of a popular site, like `cgatgpt.com` or `paypa1.com`, shows *"Did you mean chatgpt.com?"* before the page loads. |
+| **Ad and tracker blocking** | Blocked before they load, or hidden on the page. [adblock-rust](https://github.com/brave/adblock-rust) with EasyList, EasyPrivacy and uBlock Origin's filters (175,560 rules). |
+| **YouTube ads** | Onyx removes ad data from YouTube's player responses, hides ad slots and skips any ad that still plays. |
+| **Cookie notices** | uBlock Origin's cookie-notice list hides most "Accept cookies" banners. |
+| **Per-site switch** | Click the shield to turn Shields off for one site. It shows how many items were blocked on the page. |
+| **Shields stats** | Trackers and ads blocked, bandwidth saved and time saved, on the new tab page. Bandwidth and time are estimates (50 KB and 50 ms per block). |
+| **Tracking parameters** | `utm_*`, `fbclid`, `gclid` and similar are removed from links before the page loads. |
+| **Global Privacy Control** | Sends `Sec-GPC: 1` and sets `navigator.globalPrivacyControl`, telling sites not to sell your data. |
+| **Private tabs** | Ctrl+Shift+N. Nothing is saved: cookies, cache and history are kept in memory and dropped when the last private tab closes. |
+| **Fake-site warnings** | Opening a lookalike like `cgatgpt.com` or `paypa1.com` shows *"Did you mean chatgpt.com?"* before the page loads. |
 | **Cookies** | Third-party cookies are blocked; first-party cookies are kept, so you stay logged in. |
 | **WebRTC** | Sites can't see your local network address. |
-| **Downloads** | Saved straight to your Downloads folder, never overwriting an existing file. |
-| **DevTools** | F12, Ctrl+Shift+I, the `<>` button or right-click → Inspect. |
-| **Telemetry** | None. TP has no accounts, sync or usage stats. Your profile lives in `%LOCALAPPDATA%\TP\profile`. |
+| **Clear site data** | Deletes one site's cookies and the cache from the ⋯ menu or Settings. |
+| **Telemetry** | None. No accounts, sync or usage stats. Your profile lives in `%LOCALAPPDATA%\Onyx\profile`. |
+
+### Tabs and browsing
+
+|  |  |
+|---|---|
+| **Search engines** | DuckDuckGo (default), Brave Search, Startpage, Mojeek or Ecosia. Never Google. |
+| **Address bar** | Autocompletes sites you've visited. Shows "Not secure" on http pages. |
+| **Tabs** | Drag to reorder, pin, mute, duplicate, close others or close to the right (right-click a tab). Muted tabs show a speaker button to unmute. |
+| **Reopen closed tab** | Ctrl+Shift+T brings back the last closed tab. |
+| **Session restore** | Start with the new tab page or with the tabs from last time. |
+| **Find in page** | Ctrl+F, with a match counter. F3 / Shift+F3 for next and previous. |
+| **Zoom** | Ctrl+= / Ctrl+- / Ctrl+0. A chip shows the zoom level and resets it. |
+| **Full screen** | F11 hides the toolbar. |
+| **Right-click** | Open link in a new or private tab, open image in a new tab, search the selection. |
+| **Popups** | Links that open new windows open as tabs next to the page that opened them. |
+| **Window** | Remembers its size and whether it was maximized. |
+| **DevTools** | F12, Ctrl+Shift+I, View source (Ctrl+U), or right-click → Inspect. |
+
+### Pages
+
+|  |  |
+|---|---|
+| **New tab** | Ten wave wallpapers or your own photo, with dim and blur sliders. Moving waves, a greeting, a 12/24-hour clock with optional seconds, accent colors, and switches for the search box, stats and shortcuts. |
+| **Shortcuts** | Your own letter tiles or your most-visited sites. The new tab page contacts no website. |
+| **History** | `onyx://history`, grouped by day, searchable, with delete and clear all. |
+| **Bookmarks** | Ctrl+D or the star. Listed at `onyx://bookmarks`. |
+| **Downloads** | `onyx://downloads` with progress and Show in folder. Files go to your Downloads folder, never overwriting an existing file. |
+| **Settings** | `onyx://settings`: search engine, startup, Shields, sites with Shields off, accent color, privacy actions and keyboard shortcuts. |
 
 ### Shortcuts
 
 | Keys | Action |
 |---|---|
 | Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Shift+N | New private tab |
+| Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
-| Ctrl+L or Alt+D | Address bar |
+| Ctrl+1 … Ctrl+8 / Ctrl+9 | Go to tab / last tab |
+| Ctrl+L, Alt+D or F6 | Address bar |
 | F5 or Ctrl+R | Reload |
-| Alt+← / Alt+→ | Back / forward |
+| Ctrl+F5 or Ctrl+Shift+R | Reload without cache |
+| Alt+← / Alt+→ / Alt+Home | Back / forward / home |
+| Ctrl+F, F3, Shift+F3 | Find, next, previous |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
+| Ctrl+D | Bookmark page |
+| Ctrl+H / Ctrl+J / Ctrl+Shift+O | History / downloads / bookmarks |
+| Ctrl+Shift+Del | Clear browsing data |
+| F11 | Full screen |
 | F12 or Ctrl+Shift+I | DevTools |
-| Ctrl+P | Print |
+| Ctrl+U / Ctrl+P | View source / print |
 
 ## How it's built
 
-TP is written in Rust on top of the [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) through [cef-rs](https://github.com/tauri-apps/cef-rs). Chromium only renders pages; TP draws every part of the window itself: tabs, address bar, new tab page and warnings.
+Onyx is written in Rust on top of the [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) through [cef-rs](https://github.com/tauri-apps/cef-rs). Chromium only renders pages; Onyx draws every part of the window itself: tabs, address bar, menus, new tab page, settings and warnings.
 
 ```
 src/
-  app.rs        startup, CEF settings, privacy preferences
-  browser.rs    window layout, tabs, commands from the toolbar
+  app.rs        startup, CEF settings, privacy preferences, profile migration
+  browser.rs    window layout, tabs, session, commands from Onyx's pages
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
-  shields.rs    ad/tracker blocking and lookalike-domain detection
-ui/             TP's own pages: toolbar, new tab, warning, wallpapers, icon, filter lists
+  menus.rs      native main, tab and Shields menus
+  renderer.rs   scripts that run before page scripts (GPC, YouTube)
+  shields.rs    blocking, link cleaning, per-site settings, lookalike detection
+  store.rs      history, window size and stats files in the profile
+  youtube.js    Onyx's YouTube ad remover
+ui/             Onyx's own pages: toolbar, new tab, history/bookmarks/downloads,
+                settings, warning, wallpapers, icon, filter lists
 tools/          update-lists.py: refreshes the bundled filter lists
-setup/          install.ps1 and Install-TP.cmd
-installer/      TP-Setup.exe: one file with TP inside
-download/       TP-Setup.exe (stored with Git LFS)
-package.sh      builds TP-<version>.zip and TP-Setup-<version>.exe
+setup/          install.ps1 and Install-Onyx.cmd
+installer/      Onyx-Setup.exe: one file with Onyx inside
+download/       Onyx-Setup.exe (stored with Git LFS)
+package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe
 ```
 
 ### Build from source
 
-TP is cross-compiled for Windows from Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin). It needs Rust, clang 19 or newer, cmake, ninja and zip.
+Onyx is cross-compiled for Windows from Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin). It needs Rust, clang 19 or newer, cmake, ninja and zip.
 
 ```bash
 cargo install cargo-xwin
@@ -96,13 +151,13 @@ cargo install cargo-xwin
 
 The builds land in `dist/`. CEF itself (about 400 MB) is downloaded automatically on the first build.
 
-On Linux, `cargo build` and `cargo test` run TP natively, which is handy for development.
+On Linux, `cargo build` and `cargo test` run Onyx natively, which is handy for development.
 
 To refresh the filter lists before a release, run `python3 tools/update-lists.py`.
 
 ## Not there yet
 
-Bookmarks · History · Settings page · Find in page (Ctrl+F) · Zoom · Filter-list auto-updates · Reopen closed tab · YouTube video ads (they need uBlock's scriptlets) · Chrome Web Store extensions
+Filter-list auto-updates (lists update with each release) · A sound indicator on tabs playing audio · Chrome Web Store extensions · Sync between PCs · Importing bookmarks from other browsers
 
 ## Credits
 
@@ -111,6 +166,6 @@ Filter lists: [EasyList and EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 
 <br>
 
 <p align="center">
-  <img src=".github/assets/icon.png" width="96" alt="TP icon"><br>
-  <sub>TruePrivacy · made for two</sub>
+  <img src=".github/assets/icon.png" width="96" alt="Onyx icon"><br>
+  <sub>Onyx · made for two</sub>
 </p>

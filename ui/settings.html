@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="onyx.css">
+<link rel="stylesheet" href="pages.css">
+<style>
+  .accents { display: flex; gap: 10px; }
+  .accent { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); transition: transform .15s var(--ease); }
+  .accent:hover { transform: scale(1.12); }
+  .accent.on { box-shadow: 0 0 0 2px #111, 0 0 0 4px currentColor; }
+  .keys { display: grid; grid-template-columns: 1fr auto; gap: 0; }
+  .keys div { padding: 9px 18px; font-size: 13.5px; border-top: 1px solid rgba(255,255,255,.06); }
+  .keys div:nth-child(-n+2) { border-top: 0; }
+  kbd { font: inherit; font-size: 12px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.1); box-shadow: inset 0 -1px 0 rgba(255,255,255,.1); margin-left: 4px; white-space: nowrap; }
+  .about { display: flex; align-items: center; gap: 18px; padding: 18px; }
+  .about img { width: 56px; height: 56px; }
+  .about b { font-size: 18px; }
+  .about p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  section { scroll-margin-top: 20px; }
+</style>
+</head>
+<body>
+  <div id="bg"></div>
+  <nav aria-label="Settings">
+    <div class="brand"><img src="icon.png" alt="">Settings</div>
+    <a href="#search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Search</a>
+    <a href="#startup"><svg viewBox="0 0 16 16"><path d="M8 2v5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>On startup</a>
+    <a href="#shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></svg>Shields</a>
+    <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
+    <a href="#privacy"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>Privacy and data</a>
+    <a href="#keys"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.5M6.5 7h.5M9 7h.5M11.5 7h.5M5 9.5h6"/></svg>Shortcuts</a>
+    <a href="#about"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01"/></svg>About Onyx</a>
+    <a href="library.html#history" style="margin-top:12px"><svg viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM6 2.5v11"/></svg>Library</a>
+  </nav>
+  <main>
+    <div class="column">
+      <header><h1>Settings</h1></header>
+
+      <section id="search">
+        <h2>Search engine</h2>
+        <div class="card glass" id="engines"></div>
+      </section>
+
+      <section id="startup">
+        <h2>On startup</h2>
+        <div class="card glass">
+          <label class="option"><span>Open the new tab page</span><input type="radio" name="startup" value="newtab"></label>
+          <label class="option"><span>Continue where you left off<span class="desc">Reopens the tabs you had open. Private tabs are never reopened.</span></span><input type="radio" name="startup" value="restore"></label>
+        </div>
+      </section>
+
+      <section id="shields">
+        <h2>Shields</h2>
+        <div class="card glass">
+          <div class="option"><span>Ads and trackers are blocked on every site<span class="desc">EasyList, EasyPrivacy and uBlock Origin's lists, including cookie notices. Turn Shields off for one site with the shield in the address bar.</span></span><button class="btn" id="resetStats">Reset stats</button></div>
+          <label class="option"><span>Block YouTube ads<span class="desc">Removes ads from YouTube's videos and pages, and skips any that still start.</span></span><input type="checkbox" class="switch" data-pref="youtube"></label>
+          <label class="option"><span>Remove tracking from links<span class="desc">Strips utm_, fbclid, gclid and similar tags from the addresses you open.</span></span><input type="checkbox" class="switch" data-pref="strip"></label>
+          <label class="option"><span>Send Global Privacy Control<span class="desc">Tells sites not to sell or share your data. Some places, like California, make this legally binding.</span></span><input type="checkbox" class="switch" data-pref="gpc"></label>
+        </div>
+        <h2 style="margin-top:14px">Sites with Shields off</h2>
+        <div class="card glass" id="offSites"></div>
+      </section>
+
+      <section id="appearance">
+        <h2>Appearance</h2>
+        <div class="card glass">
+          <div class="option"><span>Accent color</span><div class="accents" id="accents"></div></div>
+          <div class="option"><span>New tab page<span class="desc">Wallpaper, clock, stats and shortcuts: use Customize on the new tab page.</span></span><button class="btn" id="openNewTab">Open new tab</button></div>
+        </div>
+      </section>
+
+      <section id="privacy">
+        <h2>Privacy and data</h2>
+        <div class="card glass">
+          <div class="option"><span>Clear browsing history<span class="desc">Every page in History. Bookmarks stay.</span></span><button class="btn danger" id="clearHistory">Clear…</button></div>
+          <div class="option"><span>Clear cookies and cache<span class="desc">Signs you out of websites.</span></span><button class="btn danger" id="clearData">Clear…</button></div>
+          <div class="option"><span>Third-party cookies<span class="desc">Always blocked. Sites' own cookies (your logins) keep working.</span></span><span class="desc">On</span></div>
+          <div class="option"><span>Hide your local network address<span class="desc">WebRTC can't reveal your computer's address on your home network.</span></span><span class="desc">On</span></div>
+          <div class="option"><span>Fake-site warnings<span class="desc">Warns before opening look-alikes of popular sites, like paypa1.com.</span></span><span class="desc">On</span></div>
+        </div>
+      </section>
+
+      <section id="keys">
+        <h2>Keyboard shortcuts</h2>
+        <div class="card glass keys" id="keyList"></div>
+      </section>
+
+      <section id="about">
+        <h2>About</h2>
+        <div class="card glass about">
+          <img src="icon.png" alt="">
+          <div><b>Onyx</b> <span id="version"></span>
+            <p id="engine"></p>
+            <p>No telemetry. No accounts. Your data stays on this computer.</p></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="onyx.js"></script>
+  <script src="waves.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

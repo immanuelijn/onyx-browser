@@ -1,11 +1,14 @@
-//! TP (True Privacy): a Rust browser on the Chromium Embedded Framework.
+//! Onyx: a private Rust browser on the Chromium Embedded Framework.
 
 pub mod app;
 mod browser;
 mod client;
+mod menus;
+mod renderer;
 pub mod shields;
+mod store;
 
-/// Windows sandbox entry: CEF's bootstrap (shipped as TP.exe) loads TP.dll and calls this.
+/// Windows sandbox entry: CEF's bootstrap (shipped as Onyx.exe) loads onyx.dll and calls this.
 #[cfg(all(target_os = "windows", feature = "sandbox"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn RunWinMain(

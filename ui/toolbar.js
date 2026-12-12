@@ -1,6 +1,6 @@
-// TP toolbar. Talks to the Rust side with console.log("tp:<command> <arg>");
-// Rust calls tp.render(state), tp.toast(text) and tp.focusAddress().
-const send = (cmd, arg = '') => console.log(`tp:${cmd} ${arg}`.trim());
+// Onyx toolbar. Talks to the browser with onyxSend (console.log("onyx:<command> <arg>"));
+// the browser calls onyx.render(state), onyx.toast(text), onyx.focusAddress() and friends.
+const send = onyxSend;
 const $ = (id) => document.getElementById(id);
 const address = $('address');
 const tabsBox = $('tabs');
@@ -8,12 +8,19 @@ const tabEls = new Map(); // tab id -> element, reused across renders so clicks 
 let state = { tabs: [], active: 0 };
 let editing = false;
 let shownTab = null; // tab whose URL the address bar shows
+let hosts = []; // sites for address-bar completion, most visited first
 
 const icon = (path, size = 16) => `<svg viewBox="0 0 16 16" style="width:${size}px;height:${size}px">${path}</svg>`;
+const ICONS = {
+  restore: icon('<rect x="3.5" y="5.5" width="7" height="7" rx="1.2"/><path d="M6 5.5V4.5a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-1"/>'),
+  reload: icon('<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/>'),
+  stop: icon('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  muted: icon('<path d="M2.5 6v4h2.5L8.5 13V3L5 6z"/><path d="M11 6l3 3M14 6l-3 3"/>', 13),
+  mask: '<svg viewBox="0 0 16 16" style="fill:currentColor;stroke:none"><path d="M1 6.5c2-1.5 4.5-1.6 7-.3 2.5-1.3 5-1.2 7 .3-.3 3-2 4.3-4 4.3-1.4 0-2.3-.8-3-1.8-.7 1-1.6 1.8-3 1.8-2 0-3.7-1.3-4-4.3z"/></svg>',
+};
 const maxIcon = $('max').innerHTML;
-const restoreIcon = icon('<rect x="3.5" y="5.5" width="7" height="7" rx="1.2"/><path d="M6 5.5V4.5a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-1"/>');
 
-window.tp = {
+window.onyx = {
   render(next) {
     state = next;
     const ids = new Set(state.tabs.map((t) => t.id));
@@ -25,20 +32,36 @@ window.tp = {
       if (!el) { el = createTab(tab.id); tabEls.set(tab.id, el); }
       updateTab(el, tab);
       const slot = tabsBox.querySelectorAll('.tab:not(.closing)')[i];
-      if (slot !== el) tabsBox.insertBefore(el, slot || null);
+      if (slot !== el && !el.classList.contains('dragging')) tabsBox.insertBefore(el, slot || null);
     });
 
-    const active = state.tabs.find((t) => t.id === state.active);
+    const active = activeTab();
     // Keep what the user is typing, unless they switched to another tab.
     if (active && (!editing || active.id !== shownTab)) {
       address.value = active.url;
       shownTab = active.id;
     }
-    $('secure').classList.toggle('on', Boolean(active && active.url.startsWith('https://')));
+    const url = active ? active.url : '';
+    $('secure').classList.toggle('on', url.startsWith('https://'));
+    $('secure').classList.toggle('insecure', url.startsWith('http://'));
+    $('secure').title = url.startsWith('https://') ? 'Secure connection' : url.startsWith('http://') ? 'Not secure: this site doesn\'t use HTTPS' : '';
+    address.placeholder = `Search ${state.search || 'DuckDuckGo'} or type a web address`;
     $('back').disabled = !state.canBack;
     $('forward').disabled = !state.canForward;
-    $('max').innerHTML = state.maximized ? restoreIcon : maxIcon;
+    const loading = Boolean(active && active.loading);
+    $('reload').innerHTML = loading ? ICONS.stop : ICONS.reload;
+    $('reload').title = loading ? 'Stop (Esc)' : 'Reload (F5)';
+    $('max').innerHTML = state.maximized ? ICONS.restore : maxIcon;
     $('max').title = state.maximized ? 'Restore' : 'Maximize';
+
+    $('zoom').hidden = !state.zoom || state.zoom === 100;
+    $('zoom').textContent = `${state.zoom}%`;
+    $('shield').hidden = !state.site; // web pages only
+    $('shield').classList.toggle('off', !state.shields);
+    $('count').textContent = state.shields && state.blocked ? (state.blocked > 99 ? '99+' : state.blocked) : '';
+    $('shield').title = !state.site ? 'Onyx Shields'
+      : state.shields ? `Onyx Shields: ${state.blocked} blocked on ${state.site}` : `Onyx Shields are off for ${state.site}`;
+    updateStar();
   },
   toast(text) {
     const toast = $('toast');
@@ -51,30 +74,94 @@ window.tp = {
     address.focus();
     address.select();
   },
+  hosts(list) {
+    const bookmarked = loadBookmarks().map((b) => siteName(b.url));
+    hosts = [...new Set([...list, ...bookmarked])];
+  },
+  /** Ctrl+D: bookmark the page, or remove the bookmark. */
+  toggleBookmark() {
+    const tab = activeTab();
+    if (!tab || !/^https?:/.test(tab.url)) return;
+    const list = loadBookmarks();
+    const at = list.findIndex((b) => b.url === tab.url);
+    if (at >= 0) {
+      list.splice(at, 1);
+      onyx.toast('Bookmark removed');
+    } else {
+      list.push({ url: tab.url, title: tab.title || siteName(tab.url), time: Date.now() });
+      onyx.toast('Bookmarked');
+    }
+    saveBookmarks(list);
+    updateStar();
+  },
+  /** Shields on/off for a site: saved with the preferences, then the page reloads with the change. */
+  toggleSite(site) {
+    const off = loadPrefs().off.filter((s) => s !== site);
+    if (off.length === loadPrefs().off.length) off.push(site);
+    setPref('off', off);
+    send('prefs', JSON.stringify(loadPrefs()));
+    send('reload');
+    onyx.toast(off.includes(site) ? `Shields off for ${site}` : `Shields on for ${site}`);
+  },
+  openFind() {
+    $('find').hidden = false;
+    $('findText').focus();
+    $('findText').select();
+    if ($('findText').value) send('find', $('findText').value);
+  },
+  findResult(ordinal, count) {
+    const text = $('findText').value;
+    if (ordinal > 0) findOrdinal = ordinal; // early updates report 0 before a match is selected
+    $('findResult').textContent = text ? `${count ? findOrdinal || 1 : 0} of ${count}` : '';
+    $('find').classList.toggle('none', Boolean(text) && !count);
+  },
 };
+
+const activeTab = () => state.tabs.find((t) => t.id === state.active);
+
+function updateStar() {
+  const tab = activeTab();
+  const url = tab ? tab.url : '';
+  const web = /^https?:/.test(url);
+  const on = web && loadBookmarks().some((b) => b.url === url);
+  $('star').hidden = !web;
+  $('star').classList.toggle('on', on);
+  $('star').title = on ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
+}
 
 function createTab(id) {
   const el = document.createElement('div');
   el.className = 'tab';
   el.setAttribute('role', 'tab');
-  el.innerHTML = `<span class="lead"><img class="icon" alt=""><span class="spinner"></span></span><span class="title"></span>
+  el.innerHTML = `<span class="lead"><img class="icon" alt=""><span class="spinner"></span><span class="mask">${ICONS.mask}</span></span>
+    <span class="title"></span>
+    <button class="audio" aria-label="Unmute tab" title="Unmute tab">${ICONS.muted}</button>
     <button class="x" aria-label="Close tab">${icon('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 12)}</button>`;
   const img = el.querySelector('img');
   img.onerror = () => img.removeAttribute('src');
-  // Left click activates; the close button and middle click close. mousedown on ✕ must not activate:
-  // that re-render used to swallow the click, so tabs could not be closed.
+  // Left click activates (and can start a drag); the close button and middle click close.
+  // mousedown on ✕ must not activate: that re-render used to swallow the click.
   el.addEventListener('mousedown', (e) => {
     if (e.button === 1) e.preventDefault(); // no autoscroll cursor
-    if (e.button === 0 && !e.target.closest('.x')) send('activate', id);
+    if (e.button === 0 && !e.target.closest('button')) send('activate', id);
   });
   el.addEventListener('auxclick', (e) => { if (e.button === 1) send('close', id); });
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    send('tabmenu', `${Math.round(e.clientX)} ${Math.round(e.clientY)} ${id}`);
+  });
   el.querySelector('.x').addEventListener('click', (e) => { e.stopPropagation(); send('close', id); });
+  el.querySelector('.audio').addEventListener('click', (e) => { e.stopPropagation(); send('mute', id); });
+  el.addEventListener('pointerdown', (e) => startDrag(e, el, id));
   return el;
 }
 
 function updateTab(el, tab) {
   el.classList.toggle('active', tab.id === state.active);
   el.classList.toggle('loading', tab.loading);
+  el.classList.toggle('pinned', tab.pinned);
+  el.classList.toggle('muted', tab.muted);
+  el.classList.toggle('private', tab.private);
   el.setAttribute('aria-selected', tab.id === state.active);
   const title = tab.title || tab.url || 'New Tab';
   const titleEl = el.querySelector('.title');
@@ -90,18 +177,54 @@ function closeAnimation(el) {
   setTimeout(() => el.remove(), 300); // in case transitions are off (reduced motion)
 }
 
-for (const id of ['new', 'back', 'forward', 'reload', 'devtools', 'min', 'max', 'closewin']) {
+// ---------- Dragging tabs to reorder them ----------
+function startDrag(e, el, id) {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  const startX = e.clientX;
+  let dragging = false;
+  const move = (ev) => {
+    const dx = ev.clientX - startX;
+    if (!dragging && Math.abs(dx) < 6) return;
+    if (!dragging) { dragging = true; el.classList.add('dragging'); el.setPointerCapture(e.pointerId); }
+    el.style.transform = `translateX(${dx}px)`;
+  };
+  const end = (ev) => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', end);
+    if (!dragging) return;
+    const center = ev.clientX;
+    const others = [...tabsBox.querySelectorAll('.tab:not(.closing)')].filter((t) => t !== el);
+    const index = others.filter((t) => { const r = t.getBoundingClientRect(); return r.left + r.width / 2 < center; }).length;
+    el.classList.remove('dragging');
+    el.style.transform = '';
+    send('move', `${id} ${index}`);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', end);
+}
+
+// ---------- Buttons ----------
+for (const id of ['new', 'back', 'forward', 'devtools', 'min', 'max', 'closewin']) {
   $(id).onclick = () => send(id);
 }
+$('reload').onclick = () => send(activeTab() && activeTab().loading ? 'stop' : 'reload');
+$('zoom').onclick = () => send('zoom-reset');
+$('star').onclick = () => onyx.toggleBookmark();
+const below = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.right)} ${Math.round(r.bottom + 4)}`; };
+$('menu').onclick = () => send('menu', below($('menu')));
+$('shield').onclick = () => send('shieldmenu', below($('shield')));
 document.querySelector('.strip').ondblclick = (e) => {
   if (e.target.closest('.tab, button')) return;
   send('max');
 };
+// No browser right-click menu in the toolbar, except for copy and paste in the text fields.
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
-address.onfocus = () => { editing = true; address.select(); };
+// ---------- Address bar ----------
+address.onfocus = () => { editing = true; address.select(); send('hosts'); };
 address.onblur = () => {
   editing = false;
-  const active = state.tabs.find((t) => t.id === state.active);
+  const active = activeTab();
   if (active) address.value = active.url;
 };
 address.onkeydown = (e) => {
@@ -112,5 +235,48 @@ address.onkeydown = (e) => {
     address.blur();
   }
 };
+/** Completes a typed site name inline ("yo" → "youtube.com", the added part selected). */
+function completion(typed, list = hosts) {
+  if (!typed || /[\s/?#:]/.test(typed)) return null;
+  const lower = typed.toLowerCase();
+  return list.find((h) => h.startsWith(lower) && h.length > lower.length) || null;
+}
+address.addEventListener('input', (e) => {
+  if (e.inputType && !e.inputType.startsWith('insert')) return; // never complete while deleting
+  const typed = address.value;
+  const host = completion(typed);
+  if (host && address.selectionStart === typed.length) {
+    address.value = typed + host.slice(typed.length);
+    address.setSelectionRange(typed.length, host.length);
+  }
+});
 
-send('ready');
+// ---------- Find on page ----------
+let findTimer = 0;
+let findOrdinal = 0;
+$('findText').addEventListener('input', () => {
+  clearTimeout(findTimer);
+  findOrdinal = 0;
+  findTimer = setTimeout(() => send('find', $('findText').value), 120);
+});
+$('findText').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') send(e.shiftKey ? 'find-prev' : 'find-next');
+  if (e.key === 'Escape') closeFind();
+});
+$('findPrev').onclick = () => send('find-prev');
+$('findNext').onclick = () => send('find-next');
+$('findClose').onclick = closeFind;
+function closeFind() {
+  $('find').hidden = true;
+  send('find-stop');
+}
+
+// ---------- Preferences: sent at start, and again when any Onyx page changes them ----------
+addEventListener('storage', (e) => {
+  if (e.key === 'onyx-prefs') send('prefs', JSON.stringify(loadPrefs()));
+  if (e.key === 'onyx-bookmarks') updateStar();
+});
+
+hosts = loadBookmarks().map((b) => siteName(b.url));
+console.assert(completion('yo', ['youtube.com']) === 'youtube.com' && completion('yo', []) === null && completion('youtube.com', ['youtube.com']) === null && completion('yo tu', ['yo tube']) === null);
+send('ready', JSON.stringify(loadPrefs()));

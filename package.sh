@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds TP for Windows (from Linux, with cargo-xwin) and makes:
-#   dist/TP-<version>.zip        Install-TP.cmd + install.ps1 + app/ (TP.exe, TP.dll, CEF runtime, ui/)
-#   dist/TP-Setup-<version>.exe  one-file installer: app/ zipped inside installer/
+# Builds Onyx for Windows (from Linux, with cargo-xwin) and makes:
+#   dist/Onyx-<version>.zip        Install-Onyx.cmd + install.ps1 + app/ (Onyx.exe, onyx.dll, CEF runtime, ui/)
+#   dist/Onyx-Setup-<version>.exe  one-file installer: app/ zipped inside installer/
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/usr/lib/llvm-19/bin:$PATH
@@ -11,7 +11,7 @@ TARGET=target/x86_64-pc-windows-msvc/release
 cargo xwin build --release --target x86_64-pc-windows-msvc --lib --features sandbox
 CEF=$(ls -d $TARGET/build/cef-dll-sys-*/out/cef_windows_x86_64 | head -1)
 
-OUT=dist/TP-$VERSION
+OUT=dist/Onyx-$VERSION
 rm -rf "$OUT" "$OUT.zip"
 mkdir -p "$OUT/app"
 # CEF runtime only: no headers, CMake files, import libs or the console bootstrap.
@@ -21,17 +21,17 @@ for f in libcef.dll chrome_elf.dll d3dcompiler_47.dll dxcompiler.dll vk_swiftsha
   [ -e "$CEF/$f" ] && cp "$CEF/$f" "$OUT/app/"
 done
 cp -r "$CEF/locales" "$OUT/app/"
-# bootstrap.exe is CEF's sandboxed launcher: as TP.exe it loads TP.dll and calls RunWinMain.
-cp "$CEF/bootstrap.exe" "$OUT/app/TP.exe"
-cp "$TARGET/tp.dll" "$OUT/app/TP.dll"
-cp ~/.cargo/registry/src/*/cef-158.1.0*/src/build_util/win/cef-app.exe.manifest "$OUT/app/TP.exe.manifest"
+# bootstrap.exe is CEF's sandboxed launcher: as Onyx.exe it loads onyx.dll and calls RunWinMain.
+cp "$CEF/bootstrap.exe" "$OUT/app/Onyx.exe"
+cp "$TARGET/onyx.dll" "$OUT/app/onyx.dll"
+cp ~/.cargo/registry/src/*/cef-158.1.0*/src/build_util/win/cef-app.exe.manifest "$OUT/app/Onyx.exe.manifest"
 cp -r ui "$OUT/app/ui"
-cp setup/Install-TP.cmd setup/install.ps1 "$OUT/"
-(cd dist && zip -qr9 "TP-$VERSION.zip" "TP-$VERSION")
+cp setup/Install-Onyx.cmd setup/install.ps1 "$OUT/"
+(cd dist && zip -qr9 "Onyx-$VERSION.zip" "Onyx-$VERSION")
 
 # One-file installer: installer/ embeds app/ as payload.zip and runs setup/install.ps1.
 rm -f installer/payload.zip
 (cd "$OUT/app" && zip -qr9 ../../../installer/payload.zip .)
 (cd installer && cargo xwin build --release --target x86_64-pc-windows-msvc)
-cp installer/target/x86_64-pc-windows-msvc/release/tp-setup.exe "dist/TP-Setup-$VERSION.exe"
+cp installer/target/x86_64-pc-windows-msvc/release/onyx-setup.exe "dist/Onyx-Setup-$VERSION.exe"
 ls -la dist/*.zip dist/*.exe

@@ -1,9 +1,9 @@
 [Adblock Plus 1.1]
-! Version: 202612121457
+! Version: 202612121858
 ! Title: EasyPrivacy
-! Last modified: 12 Dec 2026 14:57 UTC
+! Last modified: 12 Dec 2026 18:58 UTC
 ! Expires: 4 days (update frequency)
-! Commit: 0f25b44981b4de68485b8ff1a9bfbc203aebb442
+! Commit: 2555ee11188e1eba6533a10f86fff1e9c9b7a19a
 ! *** easylist:template_header.txt ***
 ! 
 ! Please report any unblocked adverts or problems
@@ -8717,6 +8717,7 @@ omni.soundestlink.com$image
 ||pulsatingmeadow.com^
 ||pumpedpancake.com^
 ||pumpedpurpose.com^
+||punabuse.com^
 ||puncherr.com^
 ||punyplant.com^
 ||puppetcorp.com^
@@ -8726,6 +8727,7 @@ omni.soundestlink.com$image
 ||pursuitwomen.com^
 ||q20jqurls0y7gk8.info^
 ||quadquality.com^
+||quantifygolf.com^
 ||quantumlagoon.com^
 ||quantumshine.com^
 ||queenjam.com^

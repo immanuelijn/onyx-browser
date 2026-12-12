@@ -4,30 +4,34 @@
 <meta charset="utf-8">
 <title>New Tab</title>
 <link rel="icon" href="icon.png">
-<link rel="stylesheet" href="tp.css">
+<link rel="stylesheet" href="onyx.css">
 <style>
   html { background: #000; }
-  body {
-    min-height: 100vh; overflow: hidden; display: grid; place-items: center;
-    background: #000 center / cover no-repeat; animation: fade .5s var(--ease) both;
-  }
-  body.photo::before { content: ""; position: fixed; inset: 0; background: linear-gradient(rgba(0,0,0,.25), rgba(0,0,0,.45)); }
+  body { min-height: 100vh; overflow: hidden; display: grid; place-items: center; animation: fade .5s var(--ease) both; }
   .light body { color: #1d1d1f; }
-  main { position: relative; width: min(680px, calc(100vw - 48px)); display: grid; gap: 30px; justify-items: center; margin-top: -6vh; animation: rise .45s var(--ease) both; }
+
+  /* Wallpaper layer: waves or the user's photo, with optional blur, dim and slow motion. */
+  #bg { position: fixed; inset: 0; background: #000 center / cover no-repeat; }
+  body.photo #bg { inset: calc(var(--blur, 0px) * -2); filter: blur(var(--blur, 0px)); }
+  body.photo #bg::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,var(--dim, .3)); }
+  body.motion:not(.photo) #bg { background-size: 125% 125%; animation: drift 48s ease-in-out infinite alternate; }
+
+  main { position: relative; width: min(720px, calc(100vw - 48px)); display: grid; gap: 30px; justify-items: center; margin-top: -6vh; animation: rise .45s var(--ease) both; }
 
   .clock { text-align: center; text-shadow: 0 2px 30px rgba(0,0,0,.25); }
+  #greeting { font-size: 17px; font-weight: 500; opacity: .8; margin-bottom: 8px; }
   #time { font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Inter Display", sans-serif; font-size: 96px; font-weight: 600; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
   #date { font-size: 18px; font-weight: 500; margin-top: 10px; opacity: .78; }
   .light .clock { text-shadow: none; }
 
-  form { width: 100%; position: relative; }
+  form.searchbox { width: 100%; position: relative; }
   .search {
     width: 100%; height: 56px; border: 0; border-radius: 18px; padding: 0 22px 0 54px;
-    font: inherit; font-size: 17px; color: inherit; transition: box-shadow .2s var(--ease), transform .2s var(--ease);
+    font: inherit; font-size: 17px; color: inherit; transition: box-shadow .2s var(--ease);
   }
   .search::placeholder { color: inherit; opacity: .6; }
-  .search:focus { outline: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 0 0 4px rgba(10,132,255,.35), 0 16px 50px rgba(0,0,0,.35); }
-  form svg { position: absolute; left: 20px; top: 19px; width: 18px; height: 18px; opacity: .7; }
+  .search:focus { outline: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent), 0 16px 50px rgba(0,0,0,.35); }
+  form.searchbox svg { position: absolute; left: 20px; top: 19px; width: 18px; height: 18px; opacity: .7; }
 
   .shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
   .site { position: relative; width: 84px; display: grid; justify-items: center; gap: 9px; color: inherit; text-decoration: none; font-size: 12.5px; }
@@ -47,24 +51,41 @@
   .site:hover .remove { opacity: 1; transform: none; }
   .add .tile { font-size: 28px; font-weight: 300; opacity: .8; }
 
-  .chip { position: fixed; right: 22px; top: 18px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 500; color: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: transform .15s var(--ease); z-index: 2; }
+  /* Shields stats, top left */
+  .stats { position: fixed; left: 22px; top: 18px; padding: 14px 18px 16px; border-radius: 20px; z-index: 2; animation: rise .45s var(--ease) both; }
+  .stats h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .65; display: flex; align-items: center; gap: 6px; }
+  .stats h3 svg { width: 13px; height: 13px; stroke: var(--low); }
+  .stats .row3 { display: flex; gap: 26px; }
+  .stat b { display: block; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .stat:nth-child(1) b { color: #ff9f6b; } .stat:nth-child(2) b { color: #64d2ff; } .stat:nth-child(3) b { color: #e5e5ea; }
+  .light .stat:nth-child(1) b { color: #d0531f; } .light .stat:nth-child(2) b { color: #0a72c2; } .light .stat:nth-child(3) b { color: #1d1d1f; }
+  .stat span { display: block; margin-top: 4px; font-size: 11.5px; opacity: .7; max-width: 92px; line-height: 1.25; }
+
+  .chips { position: fixed; right: 22px; top: 18px; display: flex; gap: 8px; z-index: 2; }
+  .chip { height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 500; color: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: transform .15s var(--ease); }
+  .chip.round { width: 36px; padding: 0; justify-content: center; }
   .chip:active { transform: scale(.96); }
   .chip svg, .remove svg { width: 15px; height: 15px; }
   .shield-note { position: fixed; bottom: 18px; left: 0; right: 0; text-align: center; font-size: 12.5px; opacity: .6; display: flex; gap: 6px; justify-content: center; align-items: center; }
   .shield-note svg { width: 13px; height: 13px; stroke: var(--low); }
 
   .panel {
-    position: fixed; right: 22px; top: 64px; width: 344px; padding: 18px; border-radius: 22px; z-index: 3;
+    position: fixed; right: 22px; top: 64px; width: 360px; max-height: calc(100vh - 86px); overflow: auto; padding: 18px; border-radius: 22px; z-index: 3;
     opacity: 0; transform: translateY(-6px) scale(.98); transform-origin: top right; pointer-events: none;
     transition: opacity .2s var(--ease), transform .2s var(--ease);
   }
   .panel.open { opacity: 1; transform: none; pointer-events: auto; }
-  .panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+  .panel h2 { margin: 18px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
+  .panel h2:first-child { margin-top: 0; }
   .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
   .swatch { aspect-ratio: 1; border-radius: 12px; border: 0; padding: 0; background: center / cover; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); transition: transform .15s var(--ease), box-shadow .15s; }
   .swatch:hover { transform: scale(1.06); }
   .swatch.on { box-shadow: 0 0 0 2px var(--accent), inset 0 0 0 1px rgba(255,255,255,.3); }
-  .row { display: flex; gap: 8px; margin-top: 14px; }
+  .accents { display: flex; gap: 10px; flex-wrap: wrap; }
+  .accent { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); transition: transform .15s var(--ease); }
+  .accent:hover { transform: scale(1.12); }
+  .accent.on { box-shadow: 0 0 0 2px rgba(0,0,0,.5), 0 0 0 4px currentColor; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
   .btn { flex: 1; height: 34px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; background: rgba(255,255,255,.1); transition: background .15s; }
   .btn:hover { background: rgba(255,255,255,.18); }
   .light .btn { background: rgba(0,0,0,.06); } .light .btn:hover { background: rgba(0,0,0,.1); }
@@ -72,28 +93,72 @@
   .field { width: 100%; height: 36px; margin-top: 8px; border: 0; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13.5px; color: inherit; background: rgba(255,255,255,.1); }
   .light .field { background: rgba(0,0,0,.06); }
   .field:focus { outline: 2px solid var(--accent); }
-  #addPanel { top: auto; right: auto; }
+  #addPanel { top: auto; right: auto; width: 344px; }
 
+  .option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 13.5px; }
+  .option + .option { border-top: 1px solid rgba(255,255,255,.08); }
+  .light .option + .option { border-top-color: rgba(0,0,0,.08); }
+  .option.sub { padding-left: 14px; font-size: 13px; opacity: .85; }
+  .option select { font: inherit; font-size: 13px; color: inherit; background: rgba(255,255,255,.1); border: 0; border-radius: 8px; padding: 5px 8px; }
+  .light .option select { background: rgba(0,0,0,.06); }
+  .option select option { color: #000; }
+  .option input[type=range] { width: 140px; accent-color: var(--accent); }
+  .switch { appearance: none; width: 38px; height: 23px; border-radius: 999px; background: rgba(120,120,128,.4); position: relative; cursor: pointer; transition: background .2s var(--ease); flex: none; margin: 0; }
+  .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .2s var(--ease); }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(15px); }
+  .photo-only { display: none; }
+  body.photo .photo-only { display: flex; }
+  .link { display: block; margin-top: 16px; text-align: center; font-size: 13px; color: var(--accent); cursor: pointer; background: none; border: 0; font-family: inherit; width: 100%; }
+
+  /* Private tab */
+  .private-card { display: none; max-width: 560px; padding: 30px 34px; border-radius: 26px; text-align: left; }
+  .private-card h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+  .private-card h1 svg { width: 30px; height: 30px; fill: #c9a8ff; stroke: none; }
+  .private-card p { margin: 0 0 8px; line-height: 1.5; opacity: .8; font-size: 14.5px; }
+  body.private .private-card { display: block; }
+  body.private .stats, body.private .chips, body.private .shortcuts, body.private .clock { display: none !important; }
+
+  [hidden] { display: none !important; }
   svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   @keyframes fade { from { opacity: 0; } }
+  @keyframes drift { from { background-position: 0% 30%; } to { background-position: 100% 70%; } }
 </style>
 </head>
 <body>
-  <button class="chip glass" id="customize"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7"/><circle cx="11" cy="4.5" r="1.6"/><circle cx="5" cy="11.5" r="1.6"/></svg>Customize</button>
+  <div id="bg"></div>
+
+  <section class="stats glass" id="stats" aria-label="Shields stats" title="Bandwidth and time are estimates: about 50 KB and 50 ms per blocked request">
+    <h3><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/></svg>Shields stats</h3>
+    <div class="row3">
+      <div class="stat"><b id="statBlocked">0</b><span>Trackers &amp; ads blocked</span></div>
+      <div class="stat"><b id="statData">0 B</b><span>Bandwidth saved</span></div>
+      <div class="stat"><b id="statTime">0 s</b><span>Time saved</span></div>
+    </div>
+  </section>
+
+  <div class="chips">
+    <button class="chip glass round" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"/></svg></button>
+    <button class="chip glass" id="customize"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7"/><circle cx="11" cy="4.5" r="1.6"/><circle cx="5" cy="11.5" r="1.6"/></svg>Customize</button>
+  </div>
 
   <main>
-    <div class="clock"><div id="time"></div><div id="date"></div></div>
-    <form action="https://duckduckgo.com/" method="get" role="search">
+    <section class="private-card glass" aria-label="Private tab">
+      <h1><svg viewBox="0 0 16 16"><path d="M1 6.5c2-1.5 4.5-1.6 7-.3 2.5-1.3 5-1.2 7 .3-.3 3-2 4.3-4 4.3-1.4 0-2.3-.8-3-1.8-.7 1-1.6 1.8-3 1.8-2 0-3.7-1.3-4-4.3z"/></svg>Private tab</h1>
+      <p>Onyx doesn't save the pages you visit in private tabs. Their cookies, logins and site data are kept in memory and are deleted when you close your last private tab.</p>
+      <p>Shields still block ads and trackers. Downloads and bookmarks you make are kept. Your internet provider and the sites themselves can still see your visits.</p>
+    </section>
+    <div class="clock" id="clock"><div id="greeting"></div><div id="time"></div><div id="date"></div></div>
+    <form class="searchbox" id="searchForm" role="search">
       <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-      <input type="hidden" name="kae" value="d">
-      <input class="search glass" type="search" name="q" placeholder="Search with DuckDuckGo" aria-label="Search with DuckDuckGo" autocomplete="off">
+      <input class="search glass" id="search" type="search" autocomplete="off">
     </form>
     <div class="shortcuts" id="shortcuts"></div>
   </main>
 
-  <div class="shield-note"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/></svg>TP Shields are blocking ads and trackers</div>
+  <div class="shield-note" id="shieldNote"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/></svg>Onyx Shields are blocking ads and trackers</div>
 
   <section class="panel glass" id="panel" aria-label="Customize">
     <h2>Wallpaper</h2>
@@ -102,6 +167,29 @@
       <button class="btn" id="photo">Use a photo…</button>
       <button class="btn" id="nophoto">Remove photo</button>
     </div>
+    <label class="option photo-only">Darken photo<input type="range" id="dim" min="0" max="80" step="5"></label>
+    <label class="option photo-only">Blur photo<input type="range" id="blur" min="0" max="30" step="2"></label>
+    <label class="option">Slowly moving waves<input type="checkbox" class="switch" data-pref="motion"></label>
+
+    <h2>Accent color</h2>
+    <div class="accents" id="accents"></div>
+
+    <h2>Show on this page</h2>
+    <label class="option">Shields stats<input type="checkbox" class="switch" data-pref="stats"></label>
+    <label class="option">Clock<input type="checkbox" class="switch" data-pref="clock"></label>
+    <label class="option sub">24-hour time<input type="checkbox" class="switch" data-pref="clock24"></label>
+    <label class="option sub">Seconds<input type="checkbox" class="switch" data-pref="seconds"></label>
+    <label class="option">Greeting<input type="checkbox" class="switch" data-pref="greeting"></label>
+    <label class="option">Search box<input type="checkbox" class="switch" data-pref="searchBox"></label>
+    <label class="option">Shortcuts
+      <select id="shortcutMode">
+        <option value="mine">My shortcuts</option>
+        <option value="top">Most visited sites</option>
+        <option value="off">Hidden</option>
+      </select>
+    </label>
+    <label class="option">Search with<select id="engine"></select></label>
+    <button class="link" id="allSettings">All settings</button>
   </section>
 
   <form class="panel glass" id="addPanel" aria-label="Add shortcut">
@@ -112,6 +200,7 @@
   </form>
 
   <input type="file" id="file" accept="image/*" hidden>
+  <script src="onyx.js"></script>
   <script src="waves.js"></script>
   <script src="newtab.js"></script>
 </body>
