@@ -1,6 +1,11 @@
 //! TP Shields: ad/tracker blocking (Brave's adblock-rust) and fake-site (lookalike) detection.
 
-use adblock::{Engine, request::Request};
+use adblock::{
+    Engine,
+    lists::{FilterSet, ParseOptions},
+    request::Request,
+    resources::{PermissionMask, Resource},
+};
 use std::{path::Path, sync::OnceLock};
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -8,15 +13,25 @@ static ENGINE: OnceLock<Engine> = OnceLock::new();
 /// Loads the bundled filter lists. Runs once at startup on a background thread;
 /// requests are let through until it finishes.
 pub fn load_lists(dir: &Path) {
-    let mut text = String::new();
-    for name in ["easylist.txt", "easyprivacy.txt"] {
+    let mut filters = FilterSet::new(false);
+    // uBlock Origin's own lists may use its "trusted" scriptlets; EasyList's may not.
+    for (name, trusted) in [("easylist.txt", false), ("easyprivacy.txt", false), ("ubo.txt", true)] {
         match std::fs::read_to_string(dir.join(name)) {
-            Ok(list) => text.push_str(&list),
+            Ok(list) => {
+                let permissions = if trusted { PermissionMask::from_bits(u8::MAX) } else { PermissionMask::default() };
+                filters.add_filter_list(list, ParseOptions { permissions, ..Default::default() });
+            }
             Err(e) => eprintln!("TP shields: cannot read {name}: {e}"),
         }
-        text.push('\n');
     }
-    let _ = ENGINE.set(Engine::new_with_list_text(text));
+    let mut engine = Engine::new_with_filter_set(filters);
+    // Scriptlets: the small scripts behind ##+js(...) rules, e.g. against YouTube ads.
+    match std::fs::read_to_string(dir.join("resources.json")).map(|json| serde_json::from_str::<Vec<Resource>>(&json)) {
+        Ok(Ok(resources)) => engine.use_resources(resources),
+        Ok(Err(e)) => eprintln!("TP shields: bad resources.json: {e}"),
+        Err(e) => eprintln!("TP shields: cannot read resources.json: {e}"),
+    }
+    let _ = ENGINE.set(engine);
 }
 
 /// `kind` uses adblock's request type names (script, image, xhr, ...).
@@ -30,6 +45,80 @@ pub fn should_block(url: &str, source_url: &str, kind: &str) -> bool {
         Err(_) => false,
     }
 }
+
+// ---------- Cosmetic filtering (hiding ads that come from the page itself) ----------
+
+/// Console prefix the page script uses to send class and id names back for generic hiding.
+pub const COSMETIC_PREFIX: &str = "tp-cosmetic:";
+
+/// One CSS rule per selector: a single invalid selector would void a combined rule.
+fn hide_css<'a>(selectors: impl IntoIterator<Item = &'a String>) -> String {
+    selectors.into_iter().map(|s| format!("{s}{{display:none!important}}\n")).collect()
+}
+
+/// Scripts to run when a page starts loading: (hiding styles + generic-hiding helper, scriptlets).
+/// Returns None for non-web pages or before the lists have loaded.
+pub fn page_scripts(url: &str, top_frame: bool) -> Option<(String, String)> {
+    let engine = ENGINE.get()?;
+    if !url.starts_with("http") {
+        return None;
+    }
+    let resources = engine.url_cosmetic_resources(url);
+    let css = serde_json::to_string(&hide_css(&resources.hide_selectors)).ok()?;
+    let generic = top_frame && !resources.generichide;
+    let setup = format!("(function () {{ {PAGE_JS} }})({css}, {generic}, {prefix});", prefix = serde_json::to_string(COSMETIC_PREFIX).ok()?);
+    Some((setup, resources.injected_script))
+}
+
+/// CSS hiding the generic ad rules that match the class and id names a page uses.
+pub fn generic_css(page_url: &str, classes: &[String], ids: &[String]) -> String {
+    let Some(engine) = ENGINE.get() else { return String::new() };
+    let resources = engine.url_cosmetic_resources(page_url);
+    if resources.generichide {
+        return String::new();
+    }
+    hide_css(&engine.hidden_class_id_selectors(classes, ids, &resources.exceptions))
+}
+
+/// Adds the hiding styles, then (top frame only) reports new class and id names as the page changes.
+const PAGE_JS: &str = r#"
+const [css, generic, prefix] = arguments;
+if (window.__tpShields) return;
+window.__tpShields = (text) => {
+  if (!text) return;
+  const style = document.createElement('style');
+  style.textContent = text;
+  (document.head || document.documentElement).appendChild(style);
+};
+window.__tpShields(css);
+if (!generic) return;
+const seenClasses = new Set(), seenIds = new Set();
+let newClasses = [], newIds = [], timer = 0;
+const collect = (el) => {
+  if (el.id && !seenIds.has(el.id)) { seenIds.add(el.id); newIds.push(el.id); }
+  for (const c of el.classList || []) if (!seenClasses.has(c)) { seenClasses.add(c); newClasses.push(c); }
+};
+const flush = () => {
+  timer = 0;
+  if (!newClasses.length && !newIds.length) return;
+  console.log(prefix + JSON.stringify({ c: newClasses.slice(0, 3000), i: newIds.slice(0, 3000) }));
+  newClasses = []; newIds = [];
+};
+const scan = (root) => {
+  if (root.nodeType !== 1) return;
+  collect(root);
+  for (const el of root.querySelectorAll('[class],[id]')) collect(el);
+  if (!timer) timer = setTimeout(flush, 120);
+};
+const start = () => {
+  scan(document.documentElement);
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) scan(n);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();
+"#;
 
 // ---------- Fake-site (lookalike) detection ----------
 
@@ -159,5 +248,11 @@ mod tests {
         ));
         assert!(!should_block("https://example.com/app.js", "https://example.com/", "script"));
         assert!(!should_block("https://duckduckgo.com/", "", "document"));
+
+        // Cosmetic: DuckDuckGo's "Upgrade to our browser" popover and generic ad classes.
+        let (ddg, _) = page_scripts("https://duckduckgo.com/?q=hello", true).unwrap();
+        assert!(ddg.contains("serp-popover-promo"));
+        assert!(generic_css("https://example.com/", &["adsbygoogle-wrapper".into(), "article".into()], &[]) == ".adsbygoogle-wrapper{display:none!important}\n");
+        assert!(page_scripts("file:///C:/x.html", true).is_none());
     }
 }

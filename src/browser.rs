@@ -87,7 +87,8 @@ pub fn to_url(input: &str) -> String {
         let local = host_name == "localhost" || host_name.parse::<std::net::Ipv4Addr>().is_ok();
         return format!("{}://{text}", if local { "http" } else { "https" });
     }
-    format!("https://duckduckgo.com/?q={}", encode(text, ""))
+    // kae=d: DuckDuckGo's dark theme, to match TP.
+    format!("https://duckduckgo.com/?q={}&kae=d", encode(text, ""))
 }
 
 // ---------- Window ----------
@@ -372,13 +373,13 @@ mod tests {
     #[test]
     fn address_bar_input() {
         assert_eq!(to_url("example.com"), "https://example.com");
-        assert_eq!(to_url("example.com/a b"), "https://duckduckgo.com/?q=example.com%2Fa%20b");
+        assert_eq!(to_url("example.com/a b"), "https://duckduckgo.com/?q=example.com%2Fa%20b&kae=d");
         assert_eq!(to_url("https://x.org/path"), "https://x.org/path");
         assert_eq!(to_url("localhost:3000"), "http://localhost:3000");
         assert_eq!(to_url("192.168.1.1"), "http://192.168.1.1");
-        assert_eq!(to_url("how to cook rice"), "https://duckduckgo.com/?q=how%20to%20cook%20rice");
-        assert_eq!(to_url("rust"), "https://duckduckgo.com/?q=rust");
-        assert_eq!(to_url("c++ & rust?"), "https://duckduckgo.com/?q=c%2B%2B%20%26%20rust%3F");
+        assert_eq!(to_url("how to cook rice"), "https://duckduckgo.com/?q=how%20to%20cook%20rice&kae=d");
+        assert_eq!(to_url("rust"), "https://duckduckgo.com/?q=rust&kae=d");
+        assert_eq!(to_url("c++ & rust?"), "https://duckduckgo.com/?q=c%2B%2B%20%26%20rust%3F&kae=d");
         assert_eq!(to_url("  wikipedia.org  "), "https://wikipedia.org");
     }
 

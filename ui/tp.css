@@ -1,24 +1,32 @@
-/* Shared TP look: dark, calm, system fonts. */
+/* Shared TP look: black, glassy, calm. System fonts. */
 :root {
-  --chrome: #0f0f10;
-  --panel: #1c1c1e;
-  --panel-2: #2c2c2e;
-  --field: #2c2c2e;
-  --field-focus: #3a3a3c;
-  --line: rgba(255, 255, 255, 0.07);
   --text: #f5f5f7;
-  --muted: #98989d;
+  --muted: #8e8e93;
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-strong: rgba(255, 255, 255, 0.095);
+  --glass-line: rgba(255, 255, 255, 0.08);
   --accent: #0a84ff;
   --high: #ff453a;
   --low: #30d158;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: dark;
-  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); letter-spacing: -0.01em; }
+
+/* Frosted glass panel, for pages with a wallpaper behind them. */
+.glass {
+  background: rgba(22, 22, 26, 0.42);
+  backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 40px rgba(0, 0, 0, 0.32);
+}
+.light .glass {
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 12px 40px rgba(40, 40, 80, 0.12);
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

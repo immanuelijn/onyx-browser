@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.2.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 <br>
@@ -20,16 +20,20 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/features.png" alt="Fake-site warnings, Shields with 140,260 filter rules, and zero telemetry" width="100%">
+  <img src=".github/assets/features.png" alt="Fake-site warnings, Shields with 173,117 filter rules, and zero telemetry" width="100%">
 </p>
 
 <p align="center">
-  <img src=".github/assets/newtab.png" alt="TP's new tab page: a clock and a DuckDuckGo search box" width="100%">
+  <img src=".github/assets/newtab.png" alt="TP's new tab page: a wave wallpaper, a clock, a glass search box and shortcuts" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/themes.png" alt="Ten wave wallpapers: Midnight, Graphite, Ocean, Aurora, Ember, Orchid, Lagoon, Citrus, Blush and Mist" width="100%">
 </p>
 
 ## Install
 
-1. Download **[TP-Setup-0.2.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.2.0.exe)** (198 MB) and run it.
+1. Download **[TP-Setup-0.3.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/TP-Setup-0.3.0.exe)** (198 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because TP isn't code-signed.
 
 TP installs to `%LOCALAPPDATA%\Programs\TP` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates TP and keeps your logins.
@@ -38,8 +42,9 @@ TP installs to `%LOCALAPPDATA%\Programs\TP` and adds Desktop and Start-menu shor
 
 |  |  |
 |---|---|
-| **Search** | DuckDuckGo. Type words to search, or an address to go there. |
-| **Shields** | Blocks ads and trackers before they load, with [adblock-rust](https://github.com/brave/adblock-rust) and the EasyList and EasyPrivacy filter lists (140,260 rules). |
+| **Search** | DuckDuckGo, in its dark theme. Type words to search, or an address to go there. |
+| **Shields** | Blocks ads and trackers before they load, and hides the ones that come from the page itself, like DuckDuckGo's "Upgrade to our browser" popup. Uses [adblock-rust](https://github.com/brave/adblock-rust) with EasyList, EasyPrivacy and uBlock Origin's filters (173,117 rules). |
+| **New tab** | A clock, a glass search box, shortcuts, and ten wave wallpapers or your own photo (Customize, top right). Shortcuts are letter tiles, so the new tab page contacts no website. |
 | **Fake-site warnings** | Opening a lookalike of a popular site, like `cgatgpt.com` or `paypa1.com`, shows *"Did you mean chatgpt.com?"* before the page loads. |
 | **Cookies** | Third-party cookies are blocked; first-party cookies are kept, so you stay logged in. |
 | **WebRTC** | Sites can't see your local network address. |
@@ -69,7 +74,8 @@ src/
   browser.rs    window layout, tabs, commands from the toolbar
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
   shields.rs    ad/tracker blocking and lookalike-domain detection
-ui/             TP's own pages: toolbar, new tab, warning, icon, filter lists
+ui/             TP's own pages: toolbar, new tab, warning, wallpapers, icon, filter lists
+tools/          update-lists.py: refreshes the bundled filter lists
 setup/          install.ps1 and Install-TP.cmd
 installer/      TP-Setup.exe: one file with TP inside
 download/       TP-Setup.exe (stored with Git LFS)
@@ -92,9 +98,15 @@ The builds land in `dist/`. CEF itself (about 400 MB) is downloaded automaticall
 
 On Linux, `cargo build` and `cargo test` run TP natively, which is handy for development.
 
+To refresh the filter lists before a release, run `python3 tools/update-lists.py`.
+
 ## Not there yet
 
-Bookmarks · History · Settings page · Find in page (Ctrl+F) · Zoom · Filter-list auto-updates · Reopen closed tab · Chrome Web Store extensions
+Bookmarks · History · Settings page · Find in page (Ctrl+F) · Zoom · Filter-list auto-updates · Reopen closed tab · YouTube video ads (they need uBlock's scriptlets) · Chrome Web Store extensions
+
+## Credits
+
+Filter lists: [EasyList and EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.0) and [uBlock Origin's filters](https://github.com/uBlockOrigin/uAssets) (GPLv3). Blocking engine: [adblock-rust](https://github.com/brave/adblock-rust) (MPL-2.0). Browser engine: [CEF](https://github.com/chromiumembedded/cef) (BSD) and Chromium.
 
 <br>
 

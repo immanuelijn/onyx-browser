@@ -126,6 +126,12 @@ wrap_display_handler! {
             _line: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             let message = text(message);
+            if let Some(report) = message.strip_prefix(shields::COSMETIC_PREFIX) {
+                if self.kind == Kind::Content {
+                    hide_generic_ads(browser, report);
+                }
+                return 1; // keep Shields' messages out of the page's console
+            }
             let Some(command) = message.strip_prefix("tp:") else { return 0 };
             // Web pages can log "tp:" too: only obey the toolbar and TP's own pages.
             let page_url = browser
@@ -212,6 +218,19 @@ wrap_load_handler! {
         ) {
             if let Some(browser) = browser {
                 browser::update_tab(browser, |t| t.loading = is_loading != 0);
+            }
+        }
+
+        // Shields, on-page part: hide ads that come from the site itself and run filter-list scriptlets.
+        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let Some(frame) = frame else { return };
+            let url = owned(frame.url());
+            let Some((setup, scriptlets)) = shields::page_scripts(&url, frame.is_main() != 0) else { return };
+            let source = CefString::from(url.as_str());
+            frame.execute_java_script(Some(&CefString::from(setup.as_str())), Some(&source), 0);
+            if !scriptlets.is_empty() {
+                // Separate call: a broken scriptlet must not stop the hiding styles.
+                frame.execute_java_script(Some(&CefString::from(scriptlets.as_str())), Some(&source), 0);
             }
         }
     }
@@ -629,6 +648,23 @@ wrap_panel_delegate! {
     }
 
     impl PanelDelegate {}
+}
+
+/// A page reported the class and id names it uses: hide the ones generic ad rules match.
+fn hide_generic_ads(browser: Option<&mut Browser>, report: &str) {
+    let Some(frame) = browser.and_then(|b| b.main_frame()) else { return };
+    let Ok(names) = serde_json::from_str::<serde_json::Value>(report) else { return };
+    let list = |key: &str| -> Vec<String> {
+        names[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).take(3000).collect()
+    };
+    let url = owned(frame.url());
+    let css = shields::generic_css(&url, &list("c"), &list("i"));
+    if css.is_empty() {
+        return;
+    }
+    let Ok(css) = serde_json::to_string(&css) else { return };
+    let code = format!("window.__tpShields && window.__tpShields({css});");
+    frame.execute_java_script(Some(&CefString::from(code.as_str())), Some(&CefString::from(url.as_str())), 0);
 }
 
 // shortcut: reads the list through CEF's C API because cef 158.1's CefStringList clone/iter

@@ -6,24 +6,24 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="tp.css">
 <style>
-  body { min-height: 100vh; display: grid; place-items: center; background: #000; }
-  .card { width: min(560px, calc(100vw - 48px)); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 36px; animation: rise .28s var(--ease) both; }
-  .badge { display: inline-block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px; border-radius: 980px; margin-bottom: 16px; background: rgba(255,69,58,.15); color: var(--high); }
+  body { min-height: 100vh; display: grid; place-items: center; background: #000 center / cover no-repeat; }
+  .card { width: min(560px, calc(100vw - 48px)); border-radius: 26px; padding: 38px; animation: rise .32s var(--ease) both; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px; border-radius: 980px; margin-bottom: 16px; background: rgba(255,69,58,.22); color: #ff6961; }
   h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 12px; }
-  p { color: var(--muted); line-height: 1.5; margin: 0; font-size: 15px; }
+  p { color: rgba(245,245,247,.72); line-height: 1.5; margin: 0; font-size: 15px; }
   strong { color: var(--text); font-weight: 600; }
   .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 28px; }
   a.primary { font-size: 15px; font-weight: 500; color: #fff; background: var(--accent); border-radius: 980px; padding: 11px 22px; text-decoration: none; transition: opacity .15s var(--ease), transform .15s var(--ease); }
   a.primary:hover { opacity: .9; }
   a.primary:active { transform: scale(.97); }
-  button { font: inherit; font-size: 14px; background: none; border: 0; color: var(--muted); padding: 11px 4px; cursor: pointer; }
+  button { font: inherit; font-size: 14px; background: none; border: 0; color: rgba(245,245,247,.7); padding: 11px 4px; cursor: pointer; }
   button:hover { color: var(--text); }
   a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 </style>
 </head>
 <body>
-  <main class="card">
+  <main class="card glass">
     <span class="badge">Possible fake site</span>
     <h1>Did you mean <span class="target"></span>?</h1>
     <p>You're about to open <strong id="host"></strong>. It looks like <strong class="target"></strong>, but it's a different website. Fake sites like this are used to steal passwords and payment details.</p>
@@ -32,6 +32,8 @@
       <button id="continue">Continue to <span id="host2"></span> anyway</button>
     </div>
   </main>
+  <script src="waves.js"></script>
+  <script>applyWaves(document.body, 'ember');</script>
   <script src="warn.js"></script>
 </body>
 </html>
