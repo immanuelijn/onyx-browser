@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="Onyx: a private browser for Windows that blocks ads, trackers, YouTube ads and fake sites. Written in Rust." width="100%">
+  <img src=".github/assets/banner.png" alt="Onyx: a private browser for Windows and Mac that blocks ads, trackers, YouTube ads and fake sites. Written in Rust." width="100%">
 </p>
 
 <h3 align="center">Private by default. Quiet by design.</h3>
@@ -10,8 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.1.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
+  <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
 
 <br>
@@ -56,7 +57,7 @@
 
 ### Windows
 
-1. Download **[Onyx-Setup-0.6.0.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.0.exe)** (190 MB) and run it.
+1. Download **[Onyx-Setup-0.6.1.exe](https://github.com/immanuelijn/trueprivacy/raw/main/download/Onyx-Setup-0.6.1.exe)** (190 MB) and run it.
 2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
 3. Click **Install Onyx**, then **Open Onyx**.
 
