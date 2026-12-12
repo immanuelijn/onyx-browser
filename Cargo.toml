@@ -1,0 +1,26 @@
+[package]
+name = "tp"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+# Windows: TP.dll is loaded by CEF's sandboxed bootstrap (renamed TP.exe). Linux: plain binary.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "tp"
+path = "src/main.rs"
+
+[features]
+default = []
+sandbox = ["cef/sandbox"]
+
+[dependencies]
+cef = "=158.1.0"
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = true

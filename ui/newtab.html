@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New Tab</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="tp.css">
+<style>
+  body { min-height: 100vh; display: grid; place-items: center; background: #000 center / cover no-repeat; overflow: hidden; }
+  body.photo::before { content: ""; position: fixed; inset: 0; background: rgba(0,0,0,.35); }
+  main { position: relative; width: min(640px, calc(100vw - 48px)); display: grid; gap: 34px; justify-items: center; animation: rise .32s var(--ease) both; }
+  #time { font-size: 76px; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; line-height: 1; text-align: center; }
+  #date { color: var(--muted); font-size: 17px; margin-top: 10px; text-align: center; }
+  body.photo #date { color: rgba(255,255,255,.85); }
+  form { width: 100%; }
+  input[type=search] {
+    width: 100%; font: inherit; font-size: 17px; color: var(--text);
+    background: rgba(44,44,46,.72); backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--line); border-radius: 14px; padding: 15px 20px;
+    transition: border-color .15s var(--ease), background .15s var(--ease);
+  }
+  input[type=search]::placeholder { color: var(--muted); }
+  input[type=search]:focus { outline: none; border-color: var(--accent); background: rgba(44,44,46,.92); }
+  .tagline { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .tagline svg { width: 14px; height: 14px; fill: none; stroke: var(--low); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .bg { position: fixed; right: 20px; bottom: 20px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 0; border-radius: 980px; padding: 8px 16px; opacity: .7; transition: opacity .15s var(--ease); }
+  .bg:hover { opacity: 1; }
+  .bg:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+</style>
+</head>
+<body>
+  <main>
+    <div>
+      <div id="time"></div>
+      <div id="date"></div>
+    </div>
+    <form action="https://duckduckgo.com/" method="get" role="search">
+      <input type="search" name="q" placeholder="Search with DuckDuckGo" aria-label="Search with DuckDuckGo" autocomplete="off">
+    </form>
+    <div class="tagline"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></svg>TP Shields are blocking ads and trackers</div>
+  </main>
+  <button class="bg" id="bg">Background</button>
+  <input type="file" id="file" accept="image/*" hidden>
+  <script src="newtab.js"></script>
+</body>
+</html>
