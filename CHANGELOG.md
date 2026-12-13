@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.0 · The Release
+
+The first release of Onyx for everyday use.
+
+**New**
+- **Passwords.** After you sign in, Onyx asks to save the password. Click a login field later and your saved accounts drop down; pick one and Onyx fills the form. Passwords are encrypted by your system: DPAPI on Windows (only your Windows account on that computer can decrypt them), the Keychain on macOS. They are never sent anywhere and are only offered on the site they belong to. Manage them in Settings → Passwords: search, show, copy, delete, and sites set to "Never".
+- **Reduced animations** in Settings → Appearance turns off Onyx's motion: sliding tabs, fading menus and dialogs, moving wallpapers.
+
+**Fixed**
+- Clicks on the **+** button and on the close button of the right-most tab were often ignored. The window's drag area was placed as if the toolbar started at the window's edge instead of after the sidebar, so it covered those buttons. Menus now also open exactly under their buttons.
+- Security fixes from a full review before release (listed under 1.0.0 in SECURITY.md).
+
+## 0.7.0
+
+- Migrate bookmarks and history from Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium and Firefox.
+- "Close all tabs?" dialog; tabs are restored on startup by default; Graphite is the default wallpaper.
+- Shields are harder to detect: Onyx's own scriptlets run uBlock Origin's anti-adblock rules, and blocked ad scripts are replaced with harmless stand-ins. Requests made while the lists were still loading, or during a tab's first load, are now checked too.
+- Onyx now quits when its last window closes.
+
+## 0.6.1 and earlier
+
+- 0.6: animated setup window, macOS support, new logo, promo film.
+- 0.5: sidebar, side panel, bookmarks bar, site icons, sound indicator, Simple mode.
+- 0.4: renamed from TP to Onyx; YouTube ad blocking, private tabs, history, settings.
+- 0.2–0.3: Onyx's own Rust + CEF browser with Shields and an installer.

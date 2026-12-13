@@ -10,7 +10,7 @@ const PREF_DEFAULTS = {
   accent: '#0a84ff',
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
   shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
-  sidebar: true, bookmarksBar: true, simple: false,
+  sidebar: true, bookmarksBar: true, simple: false, reduceMotion: false, savePasswords: true,
 };
 
 const SEARCH_ENGINES = {
@@ -84,8 +84,13 @@ function applyAccent() {
   // Only accept a plain hex color: this value ends up in CSS.
   if (/^#[0-9a-f]{6}$/i.test(accent)) document.documentElement.style.setProperty('--accent', accent);
 }
+// Reduced animations: one class on every Onyx page (onyx.css turns animations off for it).
+function applyMotion() {
+  document.documentElement.classList.toggle('reduce-motion', !!loadPrefs().reduceMotion);
+}
 applyAccent();
-addEventListener('storage', (e) => { if (e.key === 'onyx-prefs') applyAccent(); });
+applyMotion();
+addEventListener('storage', (e) => { if (e.key === 'onyx-prefs') { applyAccent(); applyMotion(); } });
 
 /** "example.com" from a URL, for labels. */
 function siteName(url) {

@@ -107,8 +107,86 @@ $('clearHistory').onclick = () => { if (confirm('Clear all browsing history? Thi
 $('clearData').onclick = () => { if (confirm('Clear all cookies and cached files? You will be signed out of websites.')) onyxSend('clear-site-data'); };
 $('openNewTab').onclick = () => onyxSend('new');
 
+// ---------- Passwords: the browser sends sites and usernames; a password only on Show or Copy ----------
+let vault = { logins: [], never: [] };
+const revealed = new Map();
+let wantCopy = null;
+let copyRow = null;
+
+function renderPasswords() {
+  const query = $('pwSearch').value.trim().toLowerCase();
+  const list = $('pwList');
+  list.replaceChildren();
+  const shownLogins = vault.logins.filter((l) => !query || `${l.origin} ${l.username}`.toLowerCase().includes(query));
+  for (const login of shownLogins) {
+    const row = el('div', 'login');
+    const site = el('span', 'site');
+    site.append(el('span', '', siteName(login.origin)));
+    site.title = login.origin;
+    const user = el('span', '', login.username || '(no username)');
+    const secret = el('span', 'secret', revealed.has(login.id) ? revealed.get(login.id) : '••••••••');
+    const actions = el('span', 'actions');
+    const show = el('button', 'btn', revealed.has(login.id) ? 'Hide' : 'Show');
+    show.onclick = () => {
+      if (revealed.has(login.id)) { revealed.delete(login.id); renderPasswords(); } else onyxSend('password-reveal', login.id);
+    };
+    const copy = el('button', 'btn');
+    copy.innerHTML = `${onyxIcon('copy')}Copy`;
+    copy.title = 'Copy password';
+    copy.onclick = () => { wantCopy = login.id; copyRow = row; onyxSend('password-reveal', login.id); };
+    const remove = el('button', 'btn');
+    remove.innerHTML = onyxIcon('trash');
+    remove.title = 'Delete';
+    remove.ariaLabel = `Delete the password for ${login.username} on ${siteName(login.origin)}`;
+    remove.onclick = () => {
+      if (!confirm(`Delete the saved password for ${login.username || 'this login'} on ${siteName(login.origin)}?`)) return;
+      onyxSend('password-delete', login.id);
+      onyxSend('data', 'passwords');
+    };
+    actions.append(show, copy, remove);
+    row.append(site, user, secret, actions);
+    list.append(row);
+  }
+  if (!shownLogins.length) list.append(el('div', 'empty', query ? 'No saved passwords match.' : 'No saved passwords yet. Sign in to a site and Onyx offers to save it.'));
+  const never = $('pwNever');
+  never.replaceChildren();
+  for (const origin of vault.never) {
+    const row = el('div', 'option', siteName(origin));
+    const remove = el('button', 'btn', 'Remove');
+    remove.onclick = () => { onyxSend('password-never-remove', origin); onyxSend('data', 'passwords'); };
+    row.append(remove);
+    never.append(row);
+  }
+  if (!vault.never.length) never.append(el('div', 'empty', 'Sites where you choose "Never for this site" show up here.'));
+}
+$('pwSearch').oninput = renderPasswords;
+
+function copyText(text) {
+  const area = el('textarea');
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  document.execCommand('copy');
+  area.remove();
+}
+
 window.onyxReceive = (kind, data) => {
   if (kind === 'about') $('version').textContent = `version ${data.version}`;
+  if (kind === 'passwords') { vault = data; renderPasswords(); }
+  if (kind === 'password') {
+    if (data.password == null) { alert('Onyx couldn\'t unlock this password.'); return; }
+    if (wantCopy === data.id) {
+      wantCopy = null;
+      copyText(data.password);
+      const button = [...document.querySelectorAll('#pwList .btn')].find((b) => b.title === 'Copy password' && b.closest('.login') === copyRow);
+      if (button) { button.textContent = 'Copied'; setTimeout(renderPasswords, 1500); }
+      return;
+    } else {
+      revealed.set(data.id, data.password);
+      setTimeout(() => { revealed.delete(data.id); renderPasswords(); }, 30000); // hide again after 30 s
+    }
+    renderPasswords();
+  }
 };
 const chromium = navigator.userAgent.match(/Chrome\/([\d.]+)/);
 $('engine').textContent = `Built in Rust on the Chromium Embedded Framework${chromium ? ` (Chromium ${chromium[1]})` : ''}. Ad blocking by Brave's adblock-rust with EasyList, EasyPrivacy and uBlock Origin filter lists.`;
@@ -124,3 +202,4 @@ document.querySelector('main').addEventListener('scroll', () => {
 addEventListener('storage', render);
 render();
 onyxSend('data', 'about');
+onyxSend('data', 'passwords');

@@ -52,6 +52,10 @@ fn migrate_old_profile() {
 /// Logins, cookies, cache: %LOCALAPPDATA%\Onyx\profile on Windows,
 /// ~/Library/Application Support/Onyx/profile on macOS.
 pub fn profile_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = TEST_PROFILE.lock().unwrap().clone() {
+        return dir;
+    }
     #[cfg(target_os = "macos")]
     if let Some(home) = std::env::var_os("HOME") {
         return PathBuf::from(home).join("Library/Application Support/Onyx/profile");
@@ -61,6 +65,14 @@ pub fn profile_dir() -> PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(std::env::temp_dir);
     base.join("Onyx").join("profile")
+}
+
+#[cfg(test)]
+static TEST_PROFILE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub fn set_profile_dir_for_tests(dir: PathBuf) {
+    *TEST_PROFILE.lock().unwrap() = Some(dir);
 }
 
 /// Onyx's own pages (toolbar, new tab, settings...) and filter lists, shipped next to Onyx.exe

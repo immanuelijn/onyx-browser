@@ -126,6 +126,14 @@ wrap_client! {
             message: Option<&mut ProcessMessage>,
         ) -> ::std::os::raw::c_int {
             let (Some(browser), Some(frame), Some(message)) = (browser, frame, message) else { return 0 };
+            if owned(message.name()) == renderer::LOGIN_MESSAGE {
+                // The site is the frame's own address, never something the page says.
+                let args: Vec<String> = message.argument_list().map(|a| (0..a.size().min(4)).map(|i| owned(a.string(i))).collect()).unwrap_or_default();
+                let (url, main) = (owned(frame.url()), frame.is_main() != 0);
+                let browser = browser.clone();
+                ui_task(move || browser::login_report(&browser, &url, main, &args));
+                return 1;
+            }
             if owned(message.name()) != renderer::AUDIO_MESSAGE {
                 return 0;
             }
@@ -292,6 +300,9 @@ wrap_load_handler! {
         ) {
             if let Some(browser) = browser {
                 browser::update_tab(browser, |t| t.loading = is_loading != 0);
+                if is_loading == 0 {
+                    browser::login_page_loaded(browser);
+                }
             }
         }
 

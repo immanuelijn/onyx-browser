@@ -5,6 +5,7 @@ mod browser;
 mod client;
 mod menus;
 mod migrate;
+mod passwords;
 mod renderer;
 pub mod shields;
 mod store;

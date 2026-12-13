@@ -176,6 +176,20 @@ pub fn show(kind: &str, point: Point, about: &str, active_tab: u32) {
     browser::show_menu(&key, &list, bounds, align_right);
 }
 
+/// Saved logins under a login field (`point` in window coordinates): picking one fills the form.
+pub fn show_logins(point: Point, logins: &[(u64, String)]) {
+    let mut items: Vec<Item> = logins
+        .iter()
+        .map(|(id, user)| item("lock", if user.is_empty() { "(no username)" } else { user }, format!("login-fill {id}")))
+        .collect();
+    items.push(Item::Separator);
+    items.push(item("settings", "Manage passwords", "open passwords"));
+    let (list, height, commands) = to_page(items);
+    COMMANDS.with(|c| *c.borrow_mut() = commands);
+    cancel_context();
+    browser::show_menu("logins", &list, Rect { x: point.x, y: point.y, width: WIDTH, height }, false);
+}
+
 /// A page's right-click menu, as CEF built it (with Onyx's items from client.rs).
 pub enum ContextItem {
     Command { id: i32, label: String, enabled: bool },

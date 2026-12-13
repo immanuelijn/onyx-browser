@@ -27,7 +27,15 @@
   .btn .ico { width: 14px; height: 14px; }
   .addsite { display: flex; gap: 10px; padding: 12px 18px; }
   .addsite input { flex: 1; height: 34px; border: 0; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13.5px; color: var(--text); background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--glass-line); }
-  .addsite input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+  .addsite input:focus, input.search:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+  input.search { display: block; width: calc(100% - 36px); margin: 10px 18px 4px; height: 34px; border: 0; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13.5px; color: var(--text); background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--glass-line); }
+  .login { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 18px; font-size: 13.5px; border-top: 1px solid rgba(255,255,255,.06); }
+  .login .site { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .login .site img { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+  .login span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .login .secret { color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+  .login .actions { display: flex; gap: 6px; }
+  .login .actions .btn { padding: 5px 9px; }
 </style>
 </head>
 <body>
@@ -37,6 +45,7 @@
     <a href="#search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Search</a>
     <a href="#startup"><svg viewBox="0 0 16 16"><path d="M8 2v5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>On startup</a>
     <a href="#import"><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>Migrate</a>
+    <a href="#passwords"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>Passwords</a>
     <a href="#shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></svg>Shields</a>
     <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
     <a href="#sidebar"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>Sidebar</a>
@@ -66,8 +75,19 @@
       <section id="import">
         <h2><i data-icon="download"></i>Migrate from another browser</h2>
         <div class="card glass">
-          <div class="option"><span>Bring over bookmarks and history<span class="desc">From Chrome, Edge, Brave, Opera, Vivaldi, Chromium or Firefox on this computer. Passwords, cookies and extensions can't be moved: Onyx has no password manager or extensions yet, and newer Chrome-based browsers lock their cookies to themselves.</span></span><button class="btn" id="migrate"><i data-icon="download"></i>Migrate…</button></div>
+          <div class="option"><span>Bring over bookmarks and history<span class="desc">From Chrome, Edge, Brave, Opera, Vivaldi, Chromium or Firefox on this computer. Passwords, cookies and extensions aren't moved: browsers encrypt passwords and cookies to themselves, and Onyx has no extensions.</span></span><button class="btn" id="migrate"><i data-icon="download"></i>Migrate…</button></div>
         </div>
+      </section>
+
+      <section id="passwords">
+        <h2><i data-icon="lock"></i>Passwords</h2>
+        <div class="card glass">
+          <label class="option"><span>Offer to save passwords<span class="desc">After you sign in, Onyx asks to save the password. It's encrypted with your computer account (Windows) or kept in your Keychain (Mac), never sent anywhere, and only offered on the site it belongs to. Never in private tabs.</span></span><input type="checkbox" class="switch" data-pref="savePasswords"></label>
+          <input class="search" id="pwSearch" placeholder="Search saved passwords" autocomplete="off" spellcheck="false" aria-label="Search saved passwords">
+          <div id="pwList"></div>
+        </div>
+        <h2 style="margin-top:14px"><i data-icon="blocked"></i>Never saved</h2>
+        <div class="card glass" id="pwNever"></div>
       </section>
 
       <section id="shields">
@@ -87,6 +107,7 @@
         <div class="card glass">
           <div class="option"><span>Accent color</span><div class="accents" id="accents"></div></div>
           <label class="option"><span>Simple mode<span class="desc">The classic Onyx look: a clean window without the sidebar and bookmarks bar, and a new tab page with just the clock, search and shortcuts. Your other settings are kept for when you turn it off.</span></span><input type="checkbox" class="switch" data-pref="simple"></label>
+          <label class="option"><span>Reduced animations<span class="desc">Turns off Onyx's motion: sliding tabs, fading menus and dialogs, and moving wallpapers.</span></span><input type="checkbox" class="switch" data-pref="reduceMotion"></label>
           <label class="option full-only"><span>Show sidebar<span class="desc">Home, bookmarks, history, downloads and your own sites on the left.</span></span><input type="checkbox" class="switch" data-pref="sidebar"></label>
           <label class="option full-only"><span>Show bookmarks bar<span class="desc">Your bookmarks under the address bar.</span></span><input type="checkbox" class="switch" data-pref="bookmarksBar"></label>
           <div class="option"><span>New tab page<span class="desc">Wallpaper, clock, stats, speed dial and suggestions: use Customize on the new tab page.</span></span><button class="btn" id="openNewTab"><i data-icon="sliders"></i>Open new tab</button></div>

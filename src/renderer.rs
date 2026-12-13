@@ -9,6 +9,9 @@ use std::sync::Mutex;
 
 const YOUTUBE_JS: &str = include_str!("youtube.js");
 const AUDIO_JS: &str = include_str!("audio.js");
+const LOGIN_JS: &str = include_str!("login.js");
+/// Renderer -> browser: login.js saw a login ("submit", "done" or "focus", then strings).
+pub const LOGIN_MESSAGE: &str = "onyx-login";
 /// Renderer -> browser: a frame started (true) or stopped (false) making sound.
 pub const AUDIO_MESSAGE: &str = "onyx-audio";
 const GPC_JS: &str = "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true, enumerable: true });";
@@ -106,6 +109,41 @@ fn add_audio_report(context: &V8Context, url: &str) {
     context.eval(Some(&CefString::from(AUDIO_JS)), Some(&CefString::from(url)), 0, Some(&mut result), Some(&mut error));
 }
 
+// window.__onyxLogin(kind, ...strings): login.js takes it and removes it before the page's scripts run.
+wrap_v8_handler! {
+    struct LoginReport;
+
+    impl V8Handler {
+        fn execute(
+            &self,
+            _name: Option<&CefString>,
+            _object: Option<&mut V8Value>,
+            arguments: Option<&[Option<V8Value>]>,
+            _retval: Option<&mut Option<V8Value>>,
+            _exception: Option<&mut CefString>,
+        ) -> ::std::os::raw::c_int {
+            let Some(frame) = v8_context_get_current_context().and_then(|c| c.frame()) else { return 1 };
+            let Some(mut message) = process_message_create(Some(&CefString::from(LOGIN_MESSAGE))) else { return 1 };
+            if let Some(list) = message.argument_list() {
+                for (i, value) in arguments.unwrap_or_default().iter().take(4).enumerate() {
+                    let text = value.as_ref().filter(|v| v.is_string() != 0).map(|v| CefString::from(&v.string_value()).to_string()).unwrap_or_default();
+                    list.set_string(i, Some(&CefString::from(text.as_str())));
+                }
+            }
+            frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
+            1
+        }
+    }
+}
+
+fn add_login_report(context: &V8Context, url: &str) {
+    let name = CefString::from("__onyxLogin");
+    let (Some(global), Some(mut function)) = (context.global(), v8_value_create_function(Some(&name), Some(&mut LoginReport::new()))) else { return };
+    global.set_value_bykey(Some(&name), Some(&mut function), V8Propertyattribute::default());
+    let (mut result, mut error) = (None, None);
+    context.eval(Some(&CefString::from(LOGIN_JS)), Some(&CefString::from(url)), 0, Some(&mut result), Some(&mut error));
+}
+
 wrap_render_process_handler! {
     pub struct OnyxRenderer;
 
@@ -121,6 +159,7 @@ wrap_render_process_handler! {
             let url = CefString::from(&frame.url()).to_string();
             if is_web(&url) {
                 add_audio_report(context, &url);
+                add_login_report(context, &url);
             }
             let config = CONFIG.lock().ok().and_then(|c| c.as_ref().map(|(c, _)| c.clone())).unwrap_or_else(shields::config);
             let Some(code) = page_start_script(&url, &config) else { return };

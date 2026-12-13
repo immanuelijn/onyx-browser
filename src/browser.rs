@@ -2,7 +2,7 @@
 //! optional side panel and one page view per tab below; menus float above everything.
 //! All functions run on the UI thread.
 
-use crate::{app, client, menus, migrate, renderer, shields, store};
+use crate::{app, client, menus, migrate, passwords, renderer, shields, store};
 use cef::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -109,6 +109,21 @@ pub struct State {
     close_confirmed: bool,
     /// Window-dragging regions reported by the toolbar and sidebar pages, by browser id.
     drag: Vec<(i32, Vec<(Rect, i32)>)>,
+    /// Offer to save passwords (a preference).
+    save_passwords: bool,
+    /// A login the page just sent, waiting for the page to move on before "Save password?".
+    pending_login: Option<PendingLogin>,
+    /// The tab and site the saved-logins menu was opened for.
+    login_target: Option<(u32, String)>,
+}
+
+pub struct PendingLogin {
+    tab: u32,
+    origin: String,
+    username: String,
+    password: String,
+    update: bool,
+    at: Instant,
 }
 
 impl State {
@@ -210,6 +225,7 @@ pub fn to_url(input: &str, engine: &str) -> String {
         return match page {
             "history" | "bookmarks" | "downloads" => format!("{}#{page}", ui_url("library.html")),
             "settings" => ui_url("settings.html"),
+            "passwords" => format!("{}#passwords", ui_url("settings.html")),
             _ => new_tab_url(false),
         };
     }
@@ -376,8 +392,7 @@ fn refresh_drag_regions() {
     let mut all = Vec::new();
     for view in views.into_iter().flatten().filter(|v| v.is_drawn() != 0) {
         let Some(id) = view.browser().map(|b| b.identifier()) else { continue };
-        let mut origin = Point { x: 0, y: 0 };
-        view.convert_point_to_window(Some(&mut origin));
+        let origin = origin_in_window(&View::from(&view));
         for (_, regions) in drag.iter().filter(|(b, _)| *b == id) {
             all.extend(regions.iter().map(|(r, draggable)| DraggableRegion {
                 bounds: Rect { x: r.x + origin.x, y: r.y + origin.y, width: r.width, height: r.height },
@@ -398,8 +413,139 @@ pub fn point_in_window(browser: &Browser, x: i32, y: i32) -> Option<Point> {
             .chain(s.tabs.iter().map(|t| t.view.clone()))
             .find(|v| v.browser().is_some_and(|b| b.identifier() == id))
     })?;
-    let mut point = Point { x, y };
-    (view.convert_point_to_window(Some(&mut point)) != 0).then_some(point)
+    let origin = origin_in_window(&View::from(&view));
+    Some(Point { x: origin.x + x, y: origin.y + y })
+}
+
+/// Where `view` sits in the window, from its parents' positions. CEF's convert_point_to_window
+/// answered (0, 0) for the toolbar, which sits right of the sidebar: the drag regions then
+/// covered the + button and tab close buttons, and clicks on them were lost.
+fn origin_in_window(view: &View) -> Point {
+    let mut origin = Point { x: 0, y: 0 };
+    let mut current = view.clone();
+    while let Some(parent) = current.parent_view() {
+        let bounds = current.bounds();
+        origin.x += bounds.x;
+        origin.y += bounds.y;
+        current = parent;
+    }
+    origin
+}
+
+// ---------- Passwords (login.js reports, passwords.rs keeps them) ----------
+
+/// A report from login.js in `frame_url` of `browser`'s tab.
+pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: &[String]) {
+    let (Some(tab), Some(origin)) = (tab_id(browser), passwords::origin_of(frame_url)) else { return };
+    let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
+    match arg(0).as_str() {
+        "submit" => {
+            let (username, password) = (arg(1), arg(2));
+            let private = with(|s| s.tabs.iter().any(|t| t.id == tab && t.private));
+            if password.is_empty() || private || !with(|s| s.save_passwords) || passwords::never(&origin) {
+                return;
+            }
+            let update = match passwords::check(&origin, &username, &password) {
+                passwords::Saved::Same => return,
+                passwords::Saved::Changed => true,
+                passwords::Saved::New => false,
+            };
+            with(|s| s.pending_login = Some(PendingLogin { tab, origin, username, password, update, at: Instant::now() }));
+        }
+        "done" => offer_save_password(tab),
+        "focus" if main_frame => {
+            let logins = passwords::logins_for(&origin);
+            let num = |i: usize| arg(i).parse::<i32>().unwrap_or(0);
+            if logins.is_empty() || with(|s| s.active != tab) {
+                return;
+            }
+            let Some(point) = point_in_window(browser, num(1), num(2) + 4) else { return };
+            with(|s| s.login_target = Some((tab, origin)));
+            menus::show_logins(point, &logins.iter().map(|l| (l.id, l.username.clone())).collect::<Vec<_>>());
+        }
+        _ => {}
+    }
+}
+
+/// A tab finished loading: if it just sent a login, this is the moment to offer saving it.
+pub fn login_page_loaded(browser: &Browser) {
+    if let Some(tab) = tab_id(browser) {
+        offer_save_password(tab);
+    }
+}
+
+fn offer_save_password(tab: u32) {
+    let (fresh, active) = with(|s| {
+        s.pending_login = s.pending_login.take().filter(|p| p.at.elapsed().as_secs() < 120);
+        (s.pending_login.as_ref().filter(|p| p.tab == tab).map(|p| (p.origin.clone(), p.username.clone(), p.update)), s.active == tab)
+    });
+    let Some((origin, username, update)) = fresh.filter(|_| active) else { return };
+    let site = origin.split_once("://").map_or(origin.as_str(), |(_, h)| h).to_string();
+    let card = json!({ "site": site, "username": username, "update": update });
+    show_dialog(420, 232, &format!("onyxDialog.savePassword({card})"));
+}
+
+/// The user picked a saved login from the menu under a login field.
+fn fill_login(id: u64) {
+    let Some((tab, origin)) = with(|s| s.login_target.take()) else { return };
+    // The login must belong to the site, and the tab must still show that site.
+    let Some(login) = passwords::logins_for(&origin).into_iter().find(|l| l.id == id) else { return };
+    let Some(frame) = tab_browser(tab).and_then(|b| b.main_frame()) else { return };
+    if passwords::origin_of(&client::owned(frame.url())).as_deref() != Some(origin.as_str()) {
+        return;
+    }
+    let Some(password) = passwords::password(id) else {
+        toast("Onyx couldn't unlock this password.");
+        return;
+    };
+    passwords::mark_used(id);
+    let code = format!("({})({}, {})", FILL_JS, json!(login.username), json!(password));
+    frame.execute_java_script(Some(&CefString::from(code.as_str())), Some(&CefString::from("")), 0);
+}
+
+/// Puts a username and password into the focused login form, the way typing would.
+const FILL_JS: &str = r#"(user, password) => {
+  const shown = (el) => el.isConnected && el.getClientRects().length > 0;
+  const focused = document.activeElement;
+  const root = (focused && (focused.form || focused.closest('form'))) || document;
+  const fields = [...root.querySelectorAll('input')].filter(shown);
+  const pw = fields.find((i) => i.type === 'password');
+  const before = pw ? fields.slice(0, fields.indexOf(pw)) : fields;
+  const name = before.filter((i) => /^(text|email|tel|)$/.test(i.type)).pop();
+  const set = (el, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  if (name && user) set(name, user);
+  if (pw) set(pw, password);
+}"#;
+
+fn password_command(name: &str, arg: &str, source: Option<&Browser>) {
+    match name {
+        "pw-save" | "pw-never" | "pw-dismiss" => {
+            hide_dialog();
+            let Some(login) = with(|s| s.pending_login.take()) else { return };
+            match name {
+                "pw-save" => match passwords::remember(&login.origin, &login.username, &login.password) {
+                    Ok(()) => toast("Password saved"),
+                    Err(e) => toast(&format!("Password not saved: {e}")),
+                },
+                "pw-never" => passwords::set_never(&login.origin, true),
+                _ => {}
+            }
+        }
+        "login-fill" => fill_login(arg.parse().unwrap_or(0)),
+        // From Settings only (command() obeys Onyx's own pages, not websites).
+        "password-reveal" => {
+            if let (Some(source), Ok(id)) = (source, arg.parse::<u64>()) {
+                reply(source, "password", json!({ "id": id, "password": passwords::password(id) }));
+            }
+        }
+        "password-delete" => passwords::delete(arg.parse().unwrap_or(0)),
+        "password-never-remove" => passwords::set_never(arg, false),
+        _ => {}
+    }
 }
 
 // ---------- Dialogs (drawn by dialog.html) ----------
@@ -975,6 +1121,7 @@ fn apply_prefs(json: &str) {
         s.search = prefs["search"].as_str().unwrap_or("ddg").into();
         s.startup = prefs["startup"].as_str().unwrap_or("restore").into();
         s.confirm_close = prefs["confirmClose"].as_bool().unwrap_or(true);
+        s.save_passwords = prefs["savePasswords"].as_bool().unwrap_or(true);
         // Simple mode: the classic Onyx window, without sidebar and bookmarks bar (their settings are kept).
         s.simple = prefs["simple"].as_bool().unwrap_or(false);
         s.sidebar_on = prefs["sidebar"].as_bool().unwrap_or(true) && !s.simple;
@@ -1035,6 +1182,11 @@ fn page_data(kind: &str, arg: &str) -> Value {
             json!({ "blocked": shields::TOTAL_BLOCKED.load(std::sync::atomic::Ordering::Relaxed) })
         }
         "about" => json!({ "version": env!("CARGO_PKG_VERSION") }),
+        // Sites and usernames only: a password is sent when the user clicks Show.
+        "passwords" => json!({
+            "logins": passwords::all().iter().map(|l| json!({ "id": l.id, "origin": l.origin, "username": l.username, "created": l.created, "used": l.used })).collect::<Vec<_>>(),
+            "never": passwords::never_list(),
+        }),
         _ => Value::Null,
     }
 }
@@ -1204,6 +1356,9 @@ pub fn command(line: &str, source: Option<Browser>) {
         }
         "menu-close" => hide_menu(),
         "dialog-close" => hide_dialog(),
+        "pw-save" | "pw-never" | "pw-dismiss" | "login-fill" | "password-reveal" | "password-delete" | "password-never-remove" => {
+            password_command(name, arg, source.as_ref())
+        }
         "close-all" => {
             hide_dialog();
             with(|s| s.close_confirmed = true);

@@ -45,6 +45,11 @@
   .others button:hover { background: rgba(255,255,255,.06); }
   .others img, .others span.tile { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; display: grid; place-items: center; color: #fff; }
   #migrate .row { justify-content: center; width: 100%; }
+  .pwuser { display: flex; align-items: center; gap: 10px; margin: 16px 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.06); color: #f2f2f7; }
+  .pwuser .ico { width: 15px; height: 15px; color: #c2cdff; flex: none; }
+  .pwuser #pwUser { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pwuser .dots { color: #8e8e93; letter-spacing: 2px; }
+  #savePw .row button { padding-left: 14px; padding-right: 14px; }
   #migrate .row button { min-width: 120px; }
   .spinner { width: 26px; height: 26px; margin: 18px auto 0; border-radius: 50%; border: 3px solid rgba(255,255,255,.15); border-top-color: #c2cdff; animation: spin .8s linear infinite; }
   @keyframes spin { to { rotate: 1turn; } }
@@ -63,6 +68,17 @@
     </div>
   </div>
 
+  <div class="card" id="savePw" role="dialog" aria-labelledby="pwTitle" aria-describedby="pwText">
+    <h1 id="pwTitle"></h1>
+    <p id="pwText"></p>
+    <div class="pwuser"><span id="pwIcon"></span><span id="pwUser"></span><span class="dots">••••••••</span></div>
+    <div class="row">
+      <button class="secondary" id="pwNever">Never for this site</button>
+      <button class="secondary" id="pwLater">Not now</button>
+      <button class="primary" id="pwSave"></button>
+    </div>
+  </div>
+
   <div class="card" id="migrate" role="dialog" aria-labelledby="migrateTitle" aria-describedby="migrateText">
     <div class="focus"><i></i><i></i><i></i><i></i><span id="appIcon"></span></div>
     <h1 id="migrateTitle"></h1>
@@ -73,6 +89,7 @@
   </div>
 
   <script src="onyx.js"></script>
+  <script src="icons.js"></script>
   <script>
     // Drawn on request by the browser (browser.rs): onyxDialog.closeAll(count), .migrate(browsers), .migrated(result).
     const $ = (id) => document.getElementById(id);
@@ -174,6 +191,16 @@
         $('migrateButtons').replaceChildren(button('Done', true, () => onyxSend('dialog-close')));
         $('migrateButtons').lastChild.focus();
       },
+      savePassword({ site, username, update }) {
+        $('pwTitle').textContent = update ? `Update your password for ${site}?` : `Save password for ${site}?`;
+        $('pwText').textContent = 'Onyx encrypts it with your computer account and fills it in next time you sign in here.';
+        $('pwIcon').innerHTML = onyxIcon('lock', 15);
+        $('pwUser').textContent = username || '(no username)';
+        $('pwSave').textContent = update ? 'Update' : 'Save';
+        $('pwNever').hidden = update;
+        show('savePw');
+        $('pwSave').focus();
+      },
       hide() { show(null); },
     };
 
@@ -182,8 +209,11 @@
       onyxSend('close-all');
     };
     $('closeNo').onclick = () => onyxSend('dialog-close');
+    $('pwSave').onclick = () => onyxSend('pw-save');
+    $('pwNever').onclick = () => onyxSend('pw-never');
+    $('pwLater').onclick = () => onyxSend('pw-dismiss');
     addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && open) onyxSend('dialog-close');
+      if (e.key === 'Escape' && open) onyxSend(open === 'savePw' ? 'pw-dismiss' : 'dialog-close');
     });
     // Clicking elsewhere cancels "Close all tabs?"; the migration question stays until answered.
     addEventListener('blur', () => { if (open === 'closeAll') onyxSend('dialog-close'); });
