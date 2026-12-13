@@ -1,0 +1,66 @@
+Onyx Source-Available License 1.0
+
+Copyright (c) 2026 immanuelijn. All rights reserved, except as granted below.
+
+"Onyx" means the source code, user interface files, artwork and installers in this
+repository, except the third-party parts listed at the end of this file.
+
+1. What you may do
+
+   a. Download Onyx and its source code, and install and use Onyx on any number of
+      your own devices, for any purpose.
+   b. Read, study and modify the source code, and build and use your modified
+      versions yourself.
+   c. Share small excerpts of the source code (a few functions or files) in
+      discussions, bug reports, articles or pull requests to this repository.
+   d. Send changes back to this repository (pull requests). By doing so you allow the
+      copyright holder to use, change and distribute your changes as part of Onyx
+      under any license.
+
+2. What you may not do without written permission from the copyright holder
+
+   a. Redistribute Onyx, in source or compiled form, modified or not: for example by
+      uploading copies, installers or builds to other websites, repositories, app
+      stores, download sites or file-sharing services, or by bundling Onyx with other
+      software.
+   b. Publish a modified version of Onyx, or a browser built from Onyx's code, for
+      other people to download or use.
+   c. Sell Onyx, or offer it as part of a paid product or service.
+   d. Remove or change this license or the copyright notices.
+
+   Forks made with GitHub's "Fork" button stay allowed as GitHub's Terms of Service
+   require, but they may only be used to prepare pull requests to this repository;
+   they grant no right to distribute Onyx in any other way.
+
+3. No warranty
+
+   Onyx is provided "as is", without warranty of any kind, express or implied,
+   including the warranties of merchantability, fitness for a particular purpose and
+   non-infringement. In no event shall the copyright holder be liable for any claim,
+   damages or other liability arising from the use of Onyx.
+
+4. Ending
+
+   If you break these terms, your permission to use Onyx ends automatically. It comes
+   back if you stop within 30 days of learning about it.
+
+5. Third-party parts keep their own licenses
+
+   This license does not cover, and does not restrict, the following. Each may be
+   used and redistributed under its own license:
+
+   - ui/lists/easylist.txt, ui/lists/easyprivacy.txt: EasyList and EasyPrivacy,
+     https://easylist.to, dual-licensed GPLv3 and CC BY-SA 3.0.
+   - ui/lists/ubo.txt, ui/lists/cookies.txt: uBlock Origin filter lists,
+     https://github.com/uBlockOrigin/uAssets, GPLv3.
+   - ui/lists/resources.json: Brave's adblock resources,
+     https://github.com/brave/adblock-resources, MPL-2.0, including scripts Brave
+     takes from other projects under those projects' licenses.
+   - The Chromium Embedded Framework and Chromium (BSD-style licenses), downloaded
+     at build time and shipped inside the installers; their licenses are in
+     CREDITS.html next to Onyx.exe.
+   - Rust libraries used by Onyx, under their own licenses (mostly MIT or Apache-2.0;
+     adblock-rust is MPL-2.0), listed in Cargo.lock.
+
+   Onyx loads the filter lists as separate data files; they are not part of Onyx's
+   code.

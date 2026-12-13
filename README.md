@@ -10,8 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-0.7.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.0-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.0, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
 
@@ -57,8 +58,10 @@
 
 ### Windows
 
-1. Download **[Onyx-Setup-0.7.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-0.7.0.exe)** (190 MB) and run it.
-2. If Windows shows a blue SmartScreen warning, click **More info → Run anyway**. It appears because Onyx isn't code-signed.
+Windows 10 or 11, 64-bit.
+
+1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe)** (190 MB) and run it.
+2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
 Onyx installs to `%LOCALAPPDATA%\Programs\Onyx` and adds Desktop and Start-menu shortcuts. It doesn't need admin rights. Running setup again updates Onyx and keeps your logins.
@@ -67,9 +70,9 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 **Coming from TP?** Setup removes the old TP app and shortcut. On first start, Onyx moves your TP profile (logins, cookies, wallpaper) to `%LOCALAPPDATA%\Onyx`.
 
-### Mac
+### Mac (early)
 
-Onyx runs on Macs with macOS 11 or newer, Apple silicon or Intel. The Mac version isn't in `download/` yet; build it once:
+The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It's meant for macOS 11 or newer, Apple silicon or Intel, and isn't in `download/`; build it once:
 
 - **On GitHub (no setup needed):** open the repo's **Actions** tab → **Build Onyx for Mac** → **Run workflow**, pick your Mac type, and download **Onyx-Setup-mac** from the finished run's Artifacts. The build downloads CEF (about 400 MB), so give it a while.
 - **On the Mac itself:** install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
@@ -204,7 +207,21 @@ To refresh the filter lists before a release, run `python3 tools/update-lists.py
 
 ## Not there yet
 
-Filter-list auto-updates (lists update with each release) · Chrome Web Store extensions · Sync between PCs · Importing bookmarks from other browsers
+Filter-list auto-updates (lists update with each release) · Chrome Web Store extensions · Sync between PCs · Importing passwords from other browsers · A tested Mac build
+
+## Status and testing
+
+Onyx is built and tested on Linux, where its unit tests and scripted checks drive the real browser (tabs, Shields, migration, passwords). Windows builds are cross-compiled from Linux and used day to day on Windows by the people who make Onyx. Use it, and [open an issue](https://github.com/immanuelijn/onyx-browser/issues) when something breaks: say what you did, what happened, and your Windows version.
+
+## License
+
+Onyx is **source-available, not open source**. You may download it, use it, read the code and change it for yourself. You may not redistribute it, modified or not, or publish your own builds without permission. See [LICENSE](LICENSE). Improvements are welcome as pull requests.
+
+The bundled filter lists (EasyList, EasyPrivacy, uBlock Origin) are GPLv3 and keep their own licenses, as do CEF, Chromium and the Rust libraries Onyx uses.
+
+## Security
+
+Found a security problem? Please don't open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Credits
 
