@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
-  <a href="#mac"><img src="https://img.shields.io/badge/Mac-build_it-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: build it"></a>
+  <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.0-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.0, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
@@ -73,10 +73,14 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 ### Mac (early)
 
-The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions), Apple silicon or Intel, and isn't in `download/`; build it once:
+The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac from [`download/`](download/):
 
-- **On GitHub (no setup needed):** open the repo's **Actions** tab → **Build Onyx for Mac** → **Run workflow**, pick your Mac type, and download **Onyx-Setup-mac** from the finished run's Artifacts. The build downloads CEF (about 400 MB), so give it a while.
-- **On the Mac itself:** install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
+- **Apple silicon** (M1 and newer): `Onyx-Setup-1.0.0-mac-arm64.zip`
+- **Intel:** `Onyx-Setup-1.0.0-mac-x86_64.zip`
+
+(Not sure which? Apple menu → About This Mac: "Chip" means Apple silicon, "Processor" means Intel.)
+
+The zips are made by GitHub's Macs: the repo owner runs **Actions → Build Onyx for Mac → Run workflow**, which builds both and commits them to `download/` (about 30–60 minutes). To build it yourself on a Mac, install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
 
 Open the zip and run **Onyx Setup**. Onyx isn't signed by a registered Apple developer, so the first time macOS refuses to open it: on macOS 15 and newer, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click Onyx Setup and choose **Open**. Setup puts Onyx in your Applications folder, and Onyx itself then opens normally.
 
@@ -192,7 +196,7 @@ installer/      Onyx Setup: one file with Onyx inside and an animated window
                 (ui.html in WebView2 / WebKit; install.rs does the work)
 download/       Onyx-Setup.exe (stored with Git LFS)
 package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe (from Linux)
-build-mac.sh    builds Onyx.app and Onyx Setup for macOS (on a Mac)
+build-mac.sh    builds Onyx.app and Onyx Setup for macOS (on a Mac, or by the Mac workflow)
 ```
 
 ### Build from source
