@@ -68,6 +68,12 @@ pub fn profile_dir() -> PathBuf {
 }
 
 #[cfg(test)]
+#[test]
+fn ui_dir_has_no_dot_dot() {
+    assert!(!ui_dir().components().any(|c| c == std::path::Component::ParentDir));
+}
+
+#[cfg(test)]
 static TEST_PROFILE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
@@ -78,11 +84,13 @@ pub fn set_profile_dir_for_tests(dir: PathBuf) {
 /// Onyx's own pages (toolbar, new tab, settings...) and filter lists, shipped next to Onyx.exe
 /// (in Onyx.app/Contents/Resources on macOS).
 pub fn ui_dir() -> PathBuf {
-    let next_to_exe = if cfg!(target_os = "macos") { "../Resources/ui" } else { "ui" };
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join(next_to_exe)))
-        .unwrap_or_else(|| PathBuf::from("ui"))
+    let exe = std::env::current_exe().unwrap_or_default();
+    // No "..": Chromium reports page URLs without it, and is_ui_url compares against this path.
+    #[cfg(target_os = "macos")]
+    let dir = exe.parent().and_then(|macos| macos.parent()).map(|contents| contents.join("Resources/ui"));
+    #[cfg(not(target_os = "macos"))]
+    let dir = exe.parent().map(|p| p.join("ui"));
+    dir.unwrap_or_else(|| PathBuf::from("ui"))
 }
 
 pub fn downloads_dir() -> PathBuf {
