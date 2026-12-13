@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.0-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.0, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
@@ -60,7 +60,7 @@
 
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
-1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe)** (192 MB) and run it.
+1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.0.exe)** (192 MB) and run it.
    SHA-256: `4c5f88fa9b61ce1201d69a6d65989bde3e5064b450b61c82a6743bb75d6c086f`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
@@ -73,14 +73,14 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 ### Mac (early)
 
-The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac from [`download/`](download/):
+The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac:
 
-- **Apple silicon** (M1 and newer): `Onyx-Setup-1.0.0-mac-arm64.zip`
-- **Intel:** `Onyx-Setup-1.0.0-mac-x86_64.zip`
+- **Apple silicon** (M1 and newer): [Onyx-Setup-1.0.0-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.0-mac-arm64.zip)
+- **Intel:** [Onyx-Setup-1.0.0-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.0-mac-x86_64.zip)
 
 (Not sure which? Apple menu → About This Mac: "Chip" means Apple silicon, "Processor" means Intel.)
 
-The zips are made by GitHub's Macs: the repo owner runs **Actions → Build Onyx for Mac → Run workflow**, which builds both and commits them to `download/` (about 30–60 minutes). To build it yourself on a Mac, install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
+The zips are built by GitHub's Macs when the repo owner runs **Actions → Release Onyx → Run workflow**, which publishes the Windows installer and both Mac zips to the [latest release](https://github.com/immanuelijn/onyx-browser/releases/latest). To build it yourself on a Mac, install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
 
 Open the zip and run **Onyx Setup**. Onyx isn't signed by a registered Apple developer, so the first time macOS refuses to open it: on macOS 15 and newer, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click Onyx Setup and choose **Open**. Setup puts Onyx in your Applications folder, and Onyx itself then opens normally.
 
@@ -194,7 +194,7 @@ tools/          update-lists.py: refreshes the bundled filter lists
 setup/          install.ps1 and Install-Onyx.cmd (for the zip download)
 installer/      Onyx Setup: one file with Onyx inside and an animated window
                 (ui.html in WebView2 / WebKit; install.rs does the work)
-download/       Onyx-Setup.exe (stored with Git LFS)
+download/       the Windows installer (Git LFS); downloads are served from Releases
 package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe (from Linux)
 build-mac.sh    builds Onyx.app and Onyx Setup for macOS (on a Mac, or by the Mac workflow)
 ```

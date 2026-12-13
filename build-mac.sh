@@ -22,8 +22,11 @@ esac
 rustup target add "$TARGET" >/dev/null 2>&1 || true
 
 echo "Building Onyx $VERSION for $ARCH..."
+# CEF is downloaded to a folder we choose, so we know where its framework is.
+export CEF_PATH="$PWD/target/cef"
 cargo build --release --target "$TARGET" --features sandbox
-CEF=$(ls -d target/$TARGET/release/build/cef-dll-sys-*/out/cef_macos_* | head -1)
+CEF=$(find "$CEF_PATH" -maxdepth 2 -type d -name "cef_macos_${TARGET%%-*}" | head -1)
+[ -d "$CEF/Chromium Embedded Framework.framework" ] || { echo "Onyx: CEF wasn't found in $CEF_PATH" >&2; find "$CEF_PATH" -maxdepth 3 >&2; exit 1; }
 FRAMEWORK="Chromium Embedded Framework.framework"
 
 OUT=dist/Onyx-$VERSION-mac-$ARCH

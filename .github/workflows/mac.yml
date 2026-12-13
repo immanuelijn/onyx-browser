@@ -1,34 +1,13 @@
-# Builds Onyx for macOS on GitHub's Macs and puts the zips in download/. Runs only when started by hand:
-# Actions tab → "Build Onyx for Mac" → Run workflow.
-name: Build Onyx for Mac
+# Publishes an Onyx release: the Windows installer from download/ plus Mac zips built on GitHub's Macs.
+# Runs only when started by hand: Actions tab → "Release Onyx" → Run workflow.
+# Downloads from a Release don't use the repo's Git LFS bandwidth, which a 192 MB installer runs out of fast.
+name: Release Onyx
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Commit the finished zips to download/ (off = only keep them as run Artifacts)"
-        type: boolean
-        default: true
 permissions:
   contents: read
 jobs:
-  build:
-    strategy:
-      matrix:
-        chip: [arm64, x86_64]
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./build-mac.sh ${{ matrix.chip }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Onyx-Setup-mac-${{ matrix.chip }}
-          path: dist/Onyx-Setup-*-mac-*.zip
-          compression-level: 0
-
-  publish:
-    if: inputs.publish
-    needs: build
+  release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,18 +15,33 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Commit the zips to download/
+      - name: Create the release with the Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          rm -f download/Onyx-Setup-*-mac-*.zip
-          cp dist/Onyx-Setup-*-mac-*.zip download/
-          git config user.name immanuelijn
-          git config user.email 285237680+immanuelijn@users.noreply.github.com
-          git lfs install --local
-          git add download/
-          git commit -m "Mac build $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2) in download/"
-          git pull --rebase
-          git push
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          # This version's section of CHANGELOG.md is the release notes.
+          awk -v v="## $VERSION" 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          gh release view "v$VERSION" >/dev/null 2>&1 ||
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Onyx $VERSION" --notes-file notes.md
+          gh release upload "v$VERSION" "download/Onyx-Setup-$VERSION.exe" --clobber
+
+  mac:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: [arm64, x86_64]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build-mac.sh ${{ matrix.chip }}
+      - name: Add the Mac zip to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          gh release upload "v$VERSION" dist/Onyx-Setup-*-mac-*.zip --clobber
