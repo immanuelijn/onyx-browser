@@ -4,6 +4,7 @@
 
 **New**
 - When Onyx is already installed, setup offers two choices: **Update** (keeps your passwords, bookmarks, history and settings) or **Reinstall**, which erases them and installs a fresh copy after you confirm.
+- **A new Shields panel.** Click the shield for: the site with a big Shields switch, how many trackers and ads were blocked (click to see which), and under Advanced options **Block scripts** (turns JavaScript off for that site) and **Forget me when I close this site** (erases its cookies and data when its last tab closes). Plus **Clear site data** and a link to Shields settings.
 - Bookmarks, shortcuts and suggestions show the sites' real icons, including bookmarks imported from another browser: Onyx fetches each site's own icon once instead of showing a letter. New tabs show Onyx's logo, and sites without an icon a globe.
 
 **Fixed**

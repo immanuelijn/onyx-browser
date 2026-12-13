@@ -28,10 +28,55 @@
   .zoom button { width: 32px; height: 30px; border: 0; border-radius: 7px; background: rgba(255,255,255,.07); color: var(--text); display: grid; place-items: center; }
   .zoom button:hover { background: rgba(255,255,255,.14); }
   .zoom button.fs { margin-left: 6px; }
+  /* The Shields panel (menus.rs opens it 344px wide; it reports its height with "menu-size"). */
+  body.panel { padding: 0; background: #1c1c20; border-radius: 0; }
+  #panel { display: none; }
+  body.panel #panel { display: block; }
+  body.panel #list { display: none; }
+  .ph { display: flex; align-items: center; gap: 13px; padding: 18px 18px 14px; }
+  .ph .fav { width: 34px; height: 34px; border-radius: 10px; background: #2a2a30; display: grid; place-items: center; flex: none; overflow: hidden; }
+  .ph .fav img { width: 22px; height: 22px; }
+  .ph .fav .letter { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px; }
+  .ph .who { flex: 1; min-width: 0; }
+  .ph .site { font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ph .state { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .ph .state b { color: var(--text); }
+  .switch { appearance: none; width: 42px; height: 25px; border-radius: 999px; background: rgba(120,120,128,.4); position: relative; cursor: pointer; transition: background .2s var(--ease); flex: none; margin: 0; }
+  .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 21px; height: 21px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .2s var(--ease); }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(17px); }
+  .switch:disabled { opacity: .4; cursor: default; }
+  .big { width: 54px; height: 32px; }
+  .big::after { width: 28px; height: 28px; }
+  .big:checked::after { transform: translateX(22px); }
+  .count { margin: 0 12px; padding: 0 14px; height: 52px; border-radius: 14px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); border: 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  .count:hover { background: rgba(255,255,255,.08); }
+  .count b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .count .grow { flex: 1; text-align: left; }
+  .count .ico:last-child, .adv .ico:last-child { color: var(--muted); transition: transform .2s var(--ease); }
+  .count.open .ico:last-child, .adv.open .ico:last-child { transform: rotate(90deg); }
+  .blocked { margin: 6px 12px 0; max-height: 150px; overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; border-radius: 12px; background: rgba(255,255,255,.03); }
+  .blocked div { display: flex; gap: 8px; padding: 6px 12px; font-size: 12px; color: #c7c7cc; }
+  .blocked div span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .blocked div span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .blocked .none { color: var(--muted); }
+  .rule { height: 1px; background: rgba(255,255,255,.08); margin: 14px 0 0; }
+  .adv { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 18px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
+  .adv .grow { flex: 1; text-align: left; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 18px; font-size: 14px; cursor: pointer; }
+  .row .ico { color: #c7c7cc; flex: none; }
+  .row .grow { flex: 1; }
+  .row .desc { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .buttons { display: flex; gap: 10px; padding: 14px 14px 12px; }
+  .buttons button { flex: 1; height: 40px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .buttons button:hover { background: rgba(255,255,255,.07); }
+  .note { background: rgba(0,0,0,.25); color: var(--muted); text-align: center; font-size: 12px; line-height: 1.5; padding: 10px 18px 12px; }
+  .off .count, .off .blocked { opacity: .5; }
 </style>
 </head>
 <body>
   <div id="list" role="menu"></div>
+  <div id="panel" role="dialog" aria-label="Shields"></div>
   <script src="onyx.js"></script>
   <script src="icons.js"></script>
   <script>
@@ -48,6 +93,8 @@
 
     window.onyxMenu = {
       show(next) {
+        if (next.panel) return openPanel();
+        closePanel();
         items = next;
         selected = -1;
         list.replaceChildren();
@@ -87,19 +134,113 @@
           }
         });
       },
-      hide() { items = []; list.replaceChildren(); },
+      hide() { items = []; list.replaceChildren(); closePanel(); },
       zoom(value) {
         const out = document.getElementById('zoomValue');
         if (out) out.textContent = `${Math.round(value)}%`;
       },
     };
 
+
+    // ---------- The Shields panel (onyxMenu.show({ panel: 'shields' })) ----------
+    const panel = document.getElementById('panel');
+    let panelOpen = false, panelData = null, panelTimer = 0;
+    let listOpen = false;
+    const advOpen = () => localStorage.getItem('onyx-shields-advanced') === '1';
+
+    function openPanel() {
+      panelOpen = true; panelData = null; listOpen = false;
+      document.body.classList.add('panel');
+      panel.replaceChildren();
+      onyxSend('data', 'shields');
+      clearInterval(panelTimer);
+      panelTimer = setInterval(() => onyxSend('data', 'shields'), 1000); // the count keeps climbing while a page loads
+    }
+    function closePanel() {
+      panelOpen = false;
+      clearInterval(panelTimer);
+      document.body.classList.remove('panel');
+      panel.replaceChildren();
+    }
+    window.onyxReceive = (kind, data) => {
+      if (kind !== 'shields' || !panelOpen) return;
+      if (JSON.stringify(data) === JSON.stringify(panelData)) return; // nothing new: don't redraw under the mouse
+      panelData = data;
+      drawPanel();
+    };
+    /** Blocked addresses grouped by host, busiest first. */
+    function blockedHosts(list) {
+      const hosts = new Map();
+      for (const url of list) {
+        let host = url;
+        try { host = new URL(url).hostname; } catch {}
+        hosts.set(host, (hosts.get(host) || 0) + 1);
+      }
+      return [...hosts].sort((a, b) => b[1] - a[1]);
+    }
+    function drawPanel() {
+      const d = panelData;
+      // Keep scroll position and focus out of it: the panel redraws every second.
+      const scroll = panel.querySelector('.blocked')?.scrollTop || 0;
+      if (!d || !d.site) {
+        panel.innerHTML = `<div class="ph"><div class="fav">${onyxIcon('shield', 20)}</div><div class="who"><div class="site">Shields</div>
+          <div class="state">Shields work on websites. This page isn't one.</div></div></div>
+          <div class="buttons"><button id="psettings">Shields settings</button></div>`;
+      } else {
+        const forget = loadPrefs().forget.includes(d.site);
+        panel.className = d.on ? '' : 'off';
+        panel.innerHTML = `
+          <div class="ph">
+            <div class="fav"></div>
+            <div class="who"><div class="site"></div><div class="state">Shields <b>${d.on ? 'on' : 'off'}</b> for this site</div></div>
+            <input type="checkbox" class="switch big" id="pon" aria-label="Shields for this site" ${d.on ? 'checked' : ''}>
+          </div>
+          <button class="count${listOpen ? ' open' : ''}" id="pcount" aria-expanded="${listOpen}">
+            <b>${d.blocked}</b><span class="grow">${d.blocked === 1 ? 'tracker or ad' : 'trackers and ads'} blocked</span>${onyxIcon('chevron')}
+          </button>
+          ${listOpen ? `<div class="blocked">${d.list.length ? blockedHosts(d.list).map(([h, n]) => `<div><span>${h.replace(/[<>&"]/g, '')}</span><span>${n}</span></div>`).join('') : '<div class="none">Nothing blocked on this page yet.</div>'}</div>` : ''}
+          <div class="rule"></div>
+          <button class="adv${advOpen() ? ' open' : ''}" id="padv" aria-expanded="${advOpen()}">${onyxIcon('settings')}<span class="grow">Advanced options</span>${onyxIcon('chevron')}</button>
+          ${advOpen() ? `
+            <label class="row">${onyxIcon('code')}<span class="grow">Block scripts<span class="desc">Turns JavaScript off on ${d.site}. Many sites need it.</span></span>
+              <input type="checkbox" class="switch" id="pscripts" ${d.scripts ? 'checked' : ''} ${d.private ? 'disabled' : ''}></label>
+            ${d.private ? '' : `<label class="row">${onyxIcon('trash')}<span class="grow">Forget me when I close this site<span class="desc">Erases its cookies and data when its last tab closes.</span></span>
+              <input type="checkbox" class="switch" id="pforget" ${forget ? 'checked' : ''}></label>`}` : ''}
+          <div class="rule" style="margin:0"></div>
+          <div class="buttons"><button id="pclear">Clear site data</button><button id="psettings">Shields settings</button></div>
+          <div class="note">If this site seems broken, turn Shields off for it.</div>`;
+        const fav = panel.querySelector('.fav');
+        if (d.favicon) fav.append(Object.assign(document.createElement('img'), { src: d.favicon, alt: '' }));
+        else fav.innerHTML = `<span class="letter" style="background:${letterColor(d.site)}">${d.site[0].toUpperCase()}</span>`;
+        panel.querySelector('.site').textContent = d.host.replace(/^www\./, '') === d.site ? d.site : d.host;
+        document.getElementById('pon').onchange = () => { onyxSend('shields-toggle'); };
+        document.getElementById('pcount').onclick = () => { listOpen = !listOpen; drawPanel(); };
+        document.getElementById('padv').onclick = () => { localStorage.setItem('onyx-shields-advanced', advOpen() ? '0' : '1'); drawPanel(); };
+        const scripts = document.getElementById('pscripts');
+        if (scripts) scripts.onchange = () => onyxSend('scripts-toggle');
+        const forgetBox = document.getElementById('pforget');
+        if (forgetBox) forgetBox.onchange = () => {
+          const list = loadPrefs().forget.filter((s) => s !== d.site);
+          if (forgetBox.checked) list.push(d.site);
+          setPref('forget', list); // the toolbar sees the change and sends the preferences
+        };
+        document.getElementById('pclear').onclick = () => { closePanel(); onyxSend('menu-close'); onyxSend('site-clear'); };
+        const box = panel.querySelector('.blocked');
+        if (box) box.scrollTop = scroll;
+      }
+      document.getElementById('psettings').onclick = () => { closePanel(); onyxSend('menu-close'); onyxSend('open', 'settings'); };
+      onyxSend('menu-size', Math.ceil(panel.getBoundingClientRect().height));
+    }
+
     list.onmouseleave = () => select(-1);
     // Clicking anywhere else (another part of the window, another app) closes the menu.
-    addEventListener('blur', () => { if (items.length) { items = []; list.replaceChildren(); onyxSend('menu-close'); } });
+    addEventListener('blur', () => {
+      if (panelOpen) { closePanel(); onyxSend('menu-close'); }
+      else if (items.length) { items = []; list.replaceChildren(); onyxSend('menu-close'); }
+    });
     addEventListener('keydown', (e) => {
       const enabled = items.map((it, i) => (it.type === 'item' && it.enabled ? i : -1)).filter((i) => i >= 0);
-      if (e.key === 'Escape') { items = []; onyxSend('menu-close'); }
+      if (e.key === 'Escape') { items = []; closePanel(); onyxSend('menu-close'); }
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!enabled.length) return;

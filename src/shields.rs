@@ -72,19 +72,31 @@ pub fn strips_links(url: &str) -> bool {
 
 /// Ads and trackers blocked, all time (saved in the profile).
 pub static TOTAL_BLOCKED: AtomicU64 = AtomicU64::new(0);
-static PAGE_BLOCKED: Mutex<Option<HashMap<i32, u32>>> = Mutex::new(None);
+/// Per tab (CEF browser id): how many requests were blocked on the open page, and the first
+/// addresses blocked (for the Shields panel's list).
+static PAGE_BLOCKED: Mutex<Option<HashMap<i32, (u32, Vec<String>)>>> = Mutex::new(None);
+const LISTED: usize = 200;
 
 /// Counts a blocked request for a tab (by CEF browser id).
-pub fn count_block(browser_id: i32) {
+pub fn count_block(browser_id: i32, url: &str) {
     TOTAL_BLOCKED.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut map) = PAGE_BLOCKED.lock() {
-        *map.get_or_insert_with(HashMap::new).entry(browser_id).or_default() += 1;
+        let (count, urls) = map.get_or_insert_with(HashMap::new).entry(browser_id).or_default();
+        *count += 1;
+        if urls.len() < LISTED {
+            urls.push(url.chars().take(300).collect());
+        }
     }
 }
 
 /// Blocked on the page currently open in this tab.
 pub fn blocked_on_page(browser_id: i32) -> u32 {
-    PAGE_BLOCKED.lock().ok().and_then(|m| m.as_ref()?.get(&browser_id).copied()).unwrap_or(0)
+    PAGE_BLOCKED.lock().ok().and_then(|m| m.as_ref()?.get(&browser_id).map(|e| e.0)).unwrap_or(0)
+}
+
+/// The addresses blocked on the page open in this tab (up to 200).
+pub fn blocked_list(browser_id: i32) -> Vec<String> {
+    PAGE_BLOCKED.lock().ok().and_then(|m| m.as_ref()?.get(&browser_id).map(|e| e.1.clone())).unwrap_or_default()
 }
 
 /// A tab opened a new page (or closed): start counting from zero.

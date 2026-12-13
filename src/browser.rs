@@ -115,6 +115,10 @@ pub struct State {
     pending_login: Option<PendingLogin>,
     /// The tab and site the saved-logins menu was opened for.
     login_target: Option<(u32, String)>,
+    /// Sites whose cookies and storage are erased when their last tab closes (a preference).
+    forget: Vec<String>,
+    /// Those of them open in a tab now.
+    forget_open: Vec<String>,
 }
 
 pub struct PendingLogin {
@@ -1055,6 +1059,7 @@ fn zoom_percent(browser: &Browser) -> f64 {
 
 /// Sends the full tab list to the toolbar page, and keeps the session file up to date.
 pub fn render() {
+    forget_closed_sites();
     let (tabs, active_id, maximized, session) = with(|s| {
         let tabs: Vec<_> = s
             .tabs
@@ -1188,6 +1193,7 @@ fn apply_prefs(json: &str) {
         s.startup = prefs["startup"].as_str().unwrap_or("restore").into();
         s.confirm_close = prefs["confirmClose"].as_bool().unwrap_or(true);
         s.save_passwords = prefs["savePasswords"].as_bool().unwrap_or(true);
+        s.forget = prefs["forget"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         // Simple mode: the classic Onyx window, without sidebar and bookmarks bar (their settings are kept).
         s.simple = prefs["simple"].as_bool().unwrap_or(false);
         s.sidebar_on = prefs["sidebar"].as_bool().unwrap_or(true) && !s.simple;
@@ -1231,10 +1237,103 @@ fn show_in_folder(path: &str) {
     }
 }
 
+// ---------- Shields panel ----------
+
+/// What the Shields panel shows for the active tab.
+fn shields_panel_data() -> Value {
+    let Some(browser) = active_browser() else { return Value::Null };
+    let url = browser.main_frame().map(|f| client::owned(f.url())).unwrap_or_default();
+    let Some(host) = shields::host_of(&url) else { return json!({ "site": null }) };
+    let favicon = with(|s| s.tabs.iter().find(|t| t.id == s.active).map(|t| t.favicon.clone())).unwrap_or_default();
+    json!({
+        "site": shields::registrable_domain(&host),
+        "host": host,
+        "on": shields::enabled_for(&url),
+        "blocked": shields::blocked_on_page(browser.identifier()),
+        "list": shields::blocked_list(browser.identifier()),
+        "scripts": scripts_blocked(&browser, &url),
+        "private": is_private(&browser),
+        "favicon": if favicon.starts_with("https://") || favicon.starts_with("data:image/") { favicon } else { String::new() },
+    })
+}
+
+/// JavaScript turned off for this page's site (a Chromium content setting, kept in the profile).
+fn scripts_blocked(browser: &Browser, url: &str) -> bool {
+    let u = CefString::from(url);
+    browser
+        .host()
+        .and_then(|h| h.request_context())
+        .is_some_and(|c| c.content_setting(Some(&u), Some(&u), ContentSettingTypes::JAVASCRIPT) == ContentSettingValues::BLOCK)
+}
+
+/// "Forget me when I close this site": erase a site once none of its tabs is open any more.
+fn forget_closed_sites() {
+    let gone = with(|s| {
+        if s.forget.is_empty() && s.forget_open.is_empty() {
+            return Vec::new();
+        }
+        let open: Vec<String> = s
+            .tabs
+            .iter()
+            .filter(|t| !t.private)
+            .filter_map(|t| shields::host_of(&t.url).map(|h| shields::registrable_domain(&h)))
+            .filter(|site| s.forget.contains(site))
+            .collect();
+        let gone = s.forget_open.iter().filter(|site| !open.contains(site)).cloned().collect();
+        s.forget_open = open;
+        gone
+    });
+    for site in gone {
+        clear_site(&site);
+    }
+}
+
+/// Erases a site's cookies (its subdomains' too) and its storage, cache and service workers.
+fn clear_site(site: &str) {
+    if let Some(cookies) = cookie_manager_get_global_manager(None) {
+        cookies.visit_all_cookies(Some(&mut SiteCookies::new(site.to_string())));
+    }
+    let Some(host) = with(|s| s.toolbar.clone()).and_then(|t| t.browser()).and_then(|b| b.host()) else { return };
+    for origin in [format!("https://{site}"), format!("https://www.{site}"), format!("http://{site}"), format!("http://www.{site}")] {
+        let Some(mut params) = dictionary_value_create() else { continue };
+        params.set_string(Some(&CefString::from("origin")), Some(&CefString::from(origin.as_str())));
+        params.set_string(Some(&CefString::from("storageTypes")), Some(&CefString::from("all")));
+        host.execute_dev_tools_method(0, Some(&CefString::from("Storage.clearDataForOrigin")), Some(&mut params));
+    }
+}
+
+/// Is this cookie domain the site or one of its subdomains?
+fn cookie_of_site(domain: &str, site: &str) -> bool {
+    let domain = domain.trim_start_matches('.').to_ascii_lowercase();
+    domain == site || domain.ends_with(&format!(".{site}"))
+}
+
+wrap_cookie_visitor! {
+    struct SiteCookies {
+        site: String,
+    }
+
+    impl CookieVisitor {
+        fn visit(
+            &self,
+            cookie: Option<&Cookie>,
+            _count: ::std::os::raw::c_int,
+            _total: ::std::os::raw::c_int,
+            delete_cookie: Option<&mut ::std::os::raw::c_int>,
+        ) -> ::std::os::raw::c_int {
+            if let (Some(cookie), Some(delete)) = (cookie, delete_cookie) {
+                *delete = cookie_of_site(&cookie.domain.to_string(), &self.site) as _;
+            }
+            1
+        }
+    }
+}
+
 /// Data for Onyx's own pages (library, settings, new tab).
 fn page_data(kind: &str, arg: &str) -> Value {
     match kind {
         "icons" => json!(store::icons(&arg.split(',').filter(|s| !s.is_empty()).take(200).collect::<Vec<_>>())),
+        "shields" => shields_panel_data(),
         "history" => json!(store::history().iter().rev().map(|v| json!({"url": v.url, "title": v.title, "time": v.time})).collect::<Vec<_>>()),
         "topsites" => json!(store::top_sites(8).into_iter().map(|(site, title, _)| json!({"url": format!("https://{site}/"), "site": site, "title": title})).collect::<Vec<_>>()),
         "downloads" => with(|s| {
@@ -1421,6 +1520,35 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "menu-close" => hide_menu(),
+        // The Shields panel grows and shrinks with its content.
+        "menu-size" => {
+            if let (Ok(height), Some(menu), Some(window)) = (arg.parse::<i32>(), with(|s| s.menu.clone()), with(|s| s.window.clone())) {
+                let mut bounds = menu.bounds();
+                bounds.height = height.clamp(60, (window.bounds().height - bounds.y - 4).max(60));
+                menu.set_bounds(Some(&bounds));
+            }
+        }
+        "scripts-toggle" => {
+            let Some(browser) = active.filter(|b| !is_private(b)) else { return };
+            let url = browser.main_frame().map(|f| client::owned(f.url())).unwrap_or_default();
+            if shields::host_of(&url).is_none() {
+                return;
+            }
+            let blocked = !scripts_blocked(&browser, &url);
+            if let Some(context) = browser.host().and_then(|h| h.request_context()) {
+                let u = CefString::from(url.as_str());
+                let value = if blocked { ContentSettingValues::BLOCK } else { ContentSettingValues::DEFAULT };
+                context.set_content_setting(Some(&u), Some(&u), ContentSettingTypes::JAVASCRIPT, value);
+            }
+            browser.reload();
+        }
+        "site-clear" => {
+            if let Some(site) = active.as_ref().and_then(|b| b.main_frame()).and_then(|f| shields::host_of(&client::owned(f.url()))) {
+                let site = shields::registrable_domain(&site);
+                clear_site(&site);
+                toast(&format!("Cookies and site data for {site} cleared"));
+            }
+        }
         "dialog-close" => hide_dialog(),
         "pw-save" | "pw-never" | "pw-dismiss" | "login-fill" | "password-reveal" | "password-delete" | "password-never-remove" => {
             password_command(name, arg, source.as_ref())
@@ -1515,6 +1643,12 @@ pub fn command(line: &str, source: Option<Browser>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cookies_of_a_site_and_its_subdomains() {
+        assert!(cookie_of_site(".example.com", "example.com") && cookie_of_site("mail.Example.com", "example.com"));
+        assert!(!cookie_of_site("notexample.com", "example.com") && !cookie_of_site("example.com.evil.net", "example.com"));
+    }
 
     #[test]
     fn recognizes_onyx_pages_as_chromium_writes_them() {

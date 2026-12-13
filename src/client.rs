@@ -690,7 +690,7 @@ wrap_resource_request_handler! {
             let verdict = shields::check(&url, &page, kind);
             if verdict != shields::Verdict::Allow {
                 if let Some(id) = browser_id {
-                    shields::count_block(id);
+                    shields::count_block(id, &url);
                     render_soon();
                 }
             }

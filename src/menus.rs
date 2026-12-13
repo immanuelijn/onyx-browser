@@ -2,7 +2,7 @@
 //! right-click menus. menu.html draws them with icons; each item runs a browser::command, so
 //! menus, keys and buttons share one code path. Page menus answer CEF's callback instead.
 
-use crate::{browser, client, shields};
+use crate::{browser, client};
 use cef::*;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -90,29 +90,6 @@ fn tab_menu(id: u32) -> Vec<Item> {
     ]
 }
 
-fn shield_menu(id: u32) -> Vec<Item> {
-    let browser = browser::with(|s| s.tabs.iter().find(|t| t.id == id).map(|t| t.view.clone())).and_then(|v| v.browser());
-    let url = browser.as_ref().and_then(|b| b.main_frame()).map(|f| client::owned(f.url())).unwrap_or_default();
-    let Some(host) = shields::host_of(&url) else {
-        return vec![item("settings", "Shields settings…", "open settings")];
-    };
-    let site = shields::registrable_domain(&host);
-    let blocked = browser.map(|b| shields::blocked_on_page(b.identifier())).unwrap_or(0);
-    vec![
-        check("shield", &format!("Shields on for {site}"), "shields-toggle", shields::enabled_for(&url)),
-        Item::Command {
-            label: format!("{blocked} ads and trackers blocked on this page"),
-            icon: "blocked",
-            key: "",
-            command: String::new(),
-            checked: None,
-            enabled: false,
-        },
-        Item::Separator,
-        item("settings", "Shields settings…", "open settings"),
-    ]
-}
-
 fn bookmark_menu(url: &str) -> Vec<Item> {
     vec![
         item("open", "Open", format!("go-url {url}")),
@@ -160,10 +137,16 @@ fn to_page(items: Vec<Item>) -> (Value, i32, Vec<String>) {
 
 /// Shows menu `kind` at `point` (window coordinates). `about` is the tab id, bookmark or site it is for.
 pub fn show(kind: &str, point: Point, about: &str, active_tab: u32) {
+    if kind == "shieldmenu" {
+        // The Shields panel: menu.html draws it and asks for its data (browser.rs shields_panel_data).
+        cancel_context();
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        let bounds = Rect { x: point.x, y: point.y, width: 344, height: 260 };
+        return browser::show_menu(kind, &json!({ "panel": "shields" }), bounds, true);
+    }
     let tab = about.parse::<u32>().unwrap_or(active_tab);
     let (items, align_right) = match kind {
         "tabmenu" => (tab_menu(tab), false),
-        "shieldmenu" => (shield_menu(tab), true),
         "bookmarkmenu" => (bookmark_menu(about), false),
         "sitemenu" => (site_menu(about), false),
         _ => (main_menu(), true),

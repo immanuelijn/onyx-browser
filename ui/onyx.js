@@ -7,7 +7,7 @@ const onyxSend = (cmd, arg = '') => window.onyxNative && onyxNative(`${cmd} ${ar
 // sends them to the browser at start and whenever they change.
 const PREF_DEFAULTS = {
   search: 'ddg', startup: 'restore', confirmClose: true,
-  gpc: true, strip: true, youtube: true, off: [],
+  gpc: true, strip: true, youtube: true, off: [], forget: [],
   accent: '#0a84ff',
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
   shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
