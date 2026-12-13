@@ -60,7 +60,8 @@
 
 Windows 10 or 11, 64-bit.
 
-1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe)** (190 MB) and run it.
+1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe)** (192 MB) and run it.
+   SHA-256: `4c5f88fa9b61ce1201d69a6d65989bde3e5064b450b61c82a6743bb75d6c086f`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -97,6 +98,8 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Global Privacy Control** | Sends `Sec-GPC: 1` and sets `navigator.globalPrivacyControl`, telling sites not to sell your data. |
 | **Private tabs** | Ctrl+Shift+N. Nothing is saved: cookies, cache and history are kept in memory and dropped when the last private tab closes. |
 | **Fake-site warnings** | Opening a lookalike like `cgatgpt.com` or `paypa1.com` shows *"Did you mean chatgpt.com?"* before the page loads. |
+| **Passwords** | Onyx offers to save passwords after you sign in and fills them when you click a login field. Encrypted by Windows (DPAPI) or your Mac's Keychain, only offered on the site they belong to, managed in Settings → Passwords. |
+| **Safe downloads** | Programs, scripts and web pages ask where to save them first; a page can't flood you with files. |
 | **Cookies** | Third-party cookies are blocked; first-party cookies are kept, so you stay logged in. |
 | **WebRTC** | Sites can't see your local network address. |
 | **Clear site data** | Deletes one site's cookies and the cache from the ⋯ menu or Settings. |
@@ -135,7 +138,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **History** | `onyx://history`, grouped by day, searchable, with delete and clear all. |
 | **Bookmarks** | Ctrl+D or the star. Listed at `onyx://bookmarks`. |
 | **Downloads** | `onyx://downloads` with progress and Show in folder. Files go to your Downloads folder, never overwriting an existing file. |
-| **Settings** | `onyx://settings`: search engine, startup, Shields, sites with Shields off, accent color, privacy actions and keyboard shortcuts. |
+| **Settings** | `onyx://settings`: search engine, startup, passwords, Shields, sites with Shields off, accent color, Reduced animations, privacy actions and keyboard shortcuts. |
 
 ### Shortcuts
 
@@ -168,7 +171,12 @@ src/
   app.rs        startup, CEF settings, privacy preferences, profile migration
   browser.rs    window layout, tabs, session, commands from Onyx's pages
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
-  menus.rs      main, tab, Shields, bookmark and right-click menus
+  menus.rs      main, tab, Shields, bookmark, saved-login and right-click menus
+  migrate.rs    bookmarks and history from other browsers
+  passwords.rs  saved passwords (DPAPI on Windows, Keychain on macOS)
+  login.js      notices logins and login fields, for the password manager
+  scriptlets.js Onyx's own scriptlets for uBlock Origin's anti-adblock rules
+  redirects.js  harmless stand-ins for blocked ad scripts
   mac.rs        macOS: the app object CEF needs, and the menu bar
   renderer.rs   scripts that run before page scripts (GPC, YouTube, sound)
   audio.js      reports when a page plays sound, for the tab speaker

@@ -8,4 +8,4 @@ document.getElementById('host').textContent = url.hostname;
 document.getElementById('host2').textContent = url.hostname;
 document.getElementById('go').href = `https://${target}/`;
 // Onyx remembers the choice for this session and opens the site.
-document.getElementById('continue').onclick = () => console.log(`onyx:allow ${url.href}`);
+document.getElementById('continue').onclick = () => window.onyxNative && onyxNative(`allow ${url.href}`);

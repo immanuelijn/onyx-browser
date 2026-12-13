@@ -10,6 +10,8 @@ use std::sync::Mutex;
 const YOUTUBE_JS: &str = include_str!("youtube.js");
 const AUDIO_JS: &str = include_str!("audio.js");
 const LOGIN_JS: &str = include_str!("login.js");
+/// Renderer -> browser: a command from one of Onyx's own pages (window.onyxNative(line)).
+pub const COMMAND_MESSAGE: &str = "onyx-command";
 /// Renderer -> browser: login.js saw a login ("submit", "done" or "focus", then strings).
 pub const LOGIN_MESSAGE: &str = "onyx-login";
 /// Renderer -> browser: a frame started (true) or stopped (false) making sound.
@@ -136,6 +138,38 @@ wrap_v8_handler! {
     }
 }
 
+// window.onyxNative(line): how Onyx's own pages send commands. Only main frames showing a local
+// file get it; the browser then checks that the sending frame is one of Onyx's pages.
+wrap_v8_handler! {
+    struct CommandReport;
+
+    impl V8Handler {
+        fn execute(
+            &self,
+            _name: Option<&CefString>,
+            _object: Option<&mut V8Value>,
+            arguments: Option<&[Option<V8Value>]>,
+            _retval: Option<&mut Option<V8Value>>,
+            _exception: Option<&mut CefString>,
+        ) -> ::std::os::raw::c_int {
+            let Some(frame) = v8_context_get_current_context().and_then(|c| c.frame()) else { return 1 };
+            let line = arguments.and_then(|a| a.first().cloned().flatten()).filter(|v| v.is_string() != 0).map(|v| CefString::from(&v.string_value()).to_string());
+            let (Some(line), Some(mut message)) = (line, process_message_create(Some(&CefString::from(COMMAND_MESSAGE)))) else { return 1 };
+            if let Some(list) = message.argument_list() {
+                list.set_string(0, Some(&CefString::from(line.as_str())));
+            }
+            frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
+            1
+        }
+    }
+}
+
+fn add_command_function(context: &V8Context) {
+    let name = CefString::from("onyxNative");
+    let (Some(global), Some(mut function)) = (context.global(), v8_value_create_function(Some(&name), Some(&mut CommandReport::new()))) else { return };
+    global.set_value_bykey(Some(&name), Some(&mut function), V8Propertyattribute::default());
+}
+
 fn add_login_report(context: &V8Context, url: &str) {
     let name = CefString::from("__onyxLogin");
     let (Some(global), Some(mut function)) = (context.global(), v8_value_create_function(Some(&name), Some(&mut LoginReport::new()))) else { return };
@@ -157,6 +191,9 @@ wrap_render_process_handler! {
         fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             let url = CefString::from(&frame.url()).to_string();
+            if frame.is_main() != 0 && url.starts_with("file://") {
+                add_command_function(context);
+            }
             if is_web(&url) {
                 add_audio_report(context, &url);
                 add_login_report(context, &url);

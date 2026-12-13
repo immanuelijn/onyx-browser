@@ -105,7 +105,7 @@ wrap_client! {
             (self.kind == Kind::Toolbar).then(TpDragHandler::new)
         }
         fn request_handler(&self) -> Option<RequestHandler> {
-            (self.kind == Kind::Content).then(TpRequestHandler::new)
+            Some(TpRequestHandler::new(self.kind))
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             (self.kind == Kind::Content).then(TpDownloadHandler::new)
@@ -126,6 +126,16 @@ wrap_client! {
             message: Option<&mut ProcessMessage>,
         ) -> ::std::os::raw::c_int {
             let (Some(browser), Some(frame), Some(message)) = (browser, frame, message) else { return 0 };
+            if owned(message.name()) == renderer::COMMAND_MESSAGE {
+                // The frame that sent it must be one of Onyx's own pages, judged by its own address
+                // (not the tab's: a page that is leaving could otherwise speak for the one replacing it).
+                if frame.is_main() != 0 && browser::is_ui_url(&owned(frame.url())) {
+                    let line = message.argument_list().map(|a| owned(a.string(0))).unwrap_or_default();
+                    let source = Some(browser.clone());
+                    ui_task(move || browser::command(&line, source));
+                }
+                return 1;
+            }
             if owned(message.name()) == renderer::LOGIN_MESSAGE {
                 // The site is the frame's own address, never something the page says.
                 let args: Vec<String> = message.argument_list().map(|a| (0..a.size().min(4)).map(|i| owned(a.string(i))).collect()).unwrap_or_default();
@@ -192,7 +202,8 @@ wrap_display_handler! {
             browser::update_tab(browser, |t| t.favicon = icon);
         }
 
-        /// Onyx's own pages talk to the browser with `console.log("onyx:<command> <argument>")`.
+        /// Shields' on-page script reports class and id names here. (Onyx's own pages send commands
+        /// with window.onyxNative, see renderer.rs: anything can write to the console.)
         fn on_console_message(
             &self,
             browser: Option<&mut Browser>,
@@ -208,15 +219,7 @@ wrap_display_handler! {
                 }
                 return 1; // keep Shields' messages out of the page's console
             }
-            let Some(command) = message.strip_prefix("onyx:") else { return 0 };
-            // Web pages can log "onyx:" too: only obey the toolbar and Onyx's own pages.
-            let source = browser.cloned();
-            let page_url = source.as_ref().and_then(|b| b.main_frame()).map(|f| owned(f.url())).unwrap_or_default();
-            if self.kind == Kind::Toolbar || browser::is_ui_url(&page_url) {
-                let command = command.to_string();
-                ui_task(move || browser::command(&command, source));
-            }
-            1
+            0
         }
     }
 }
@@ -447,6 +450,12 @@ wrap_drag_handler! {
     struct TpDragHandler;
 
     impl DragHandler {
+        /// Nothing may be dropped on the toolbar, sidebar, menus or dialogs: by default CEF would
+        /// open a dropped link or file right there, inside Onyx's trusted views.
+        fn on_drag_enter(&self, _browser: Option<&mut Browser>, _drag_data: Option<&mut DragData>, _mask: DragOperationsMask) -> ::std::os::raw::c_int {
+            1
+        }
+
         /// Lets the empty parts of the toolbar move the window (CSS `-webkit-app-region: drag`).
         fn on_draggable_regions_changed(
             &self,
@@ -462,10 +471,12 @@ wrap_drag_handler! {
 }
 
 wrap_request_handler! {
-    struct TpRequestHandler;
+    struct TpRequestHandler {
+        kind: Kind,
+    }
 
     impl RequestHandler {
-        /// Fake-site check before any page opens.
+        /// Where pages may go: Onyx's own views only show Onyx's pages; tabs get the fake-site check.
         fn on_before_browse(
             &self,
             browser: Option<&mut Browser>,
@@ -475,10 +486,17 @@ wrap_request_handler! {
             _is_redirect: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             let (Some(frame), Some(request)) = (frame, request) else { return 0 };
+            let url = owned(request.url());
+            if self.kind == Kind::Toolbar {
+                return (!browser::is_ui_url(&url)) as i32; // 1 cancels
+            }
             if frame.is_main() == 0 {
                 return 0;
             }
-            let url = owned(request.url());
+            if blocked_local_file(&url) {
+                ui_task(|| browser::toast("Onyx doesn't open web pages saved on this computer: they could read Onyx's settings."));
+                return 1;
+            }
             let Some(host) = url
                 .strip_prefix("https://")
                 .or_else(|| url.strip_prefix("http://"))
@@ -580,6 +598,40 @@ wrap_resource_handler! {
     }
 }
 
+/// Recent download starts per browser: at most 5 in 30 seconds.
+static DOWNLOAD_STARTS: Mutex<Vec<(i32, std::time::Instant)>> = Mutex::new(Vec::new());
+
+fn download_allowed(browser_id: i32, now: std::time::Instant) -> bool {
+    let Ok(mut starts) = DOWNLOAD_STARTS.lock() else { return true };
+    starts.retain(|(_, at)| now.duration_since(*at).as_secs() < 30);
+    if starts.iter().filter(|(id, _)| *id == browser_id).count() >= 5 {
+        return false;
+    }
+    starts.push((browser_id, now));
+    true
+}
+
+/// Files that run code when opened, or load next to programs that do (DLLs).
+fn risky_download(name: &str) -> bool {
+    const RISKY: [&str; 30] = [
+        "exe", "msi", "msix", "appx", "dll", "sys", "scr", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse",
+        "wsf", "wsh", "hta", "lnk", "url", "reg", "jar", "html", "htm", "xhtml", "svg", "mht", "app", "pkg",
+    ];
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    RISKY.contains(&ext.as_str()) || ["dmg", "command", "sh", "iso", "img"].contains(&ext.as_str())
+}
+
+/// Local files a tab may not open: anything that runs scripts as file://, which shares storage
+/// with Onyx's own pages. Pictures, video, PDFs and text still open.
+fn blocked_local_file(url: &str) -> bool {
+    if !url.to_ascii_lowercase().starts_with("file:") || browser::is_ui_url(url) {
+        return false;
+    }
+    let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    let safe = [".pdf", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".m4a", ".json", ".csv", ".log", ".md"];
+    !safe.iter().any(|ext| path.ends_with(ext))
+}
+
 wrap_resource_request_handler! {
     struct ShieldsHandler {
         // Origin that started the request: the page address while a tab's first page still loads.
@@ -671,16 +723,23 @@ wrap_download_handler! {
     struct TpDownloadHandler;
 
     impl DownloadHandler {
+        /// A page may start a few downloads; one that keeps going (a flood of files) is stopped.
         fn can_download(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _url: Option<&CefString>,
             _request_method: Option<&CefString>,
         ) -> ::std::os::raw::c_int {
-            1
+            let id = browser.map(|b| b.identifier()).unwrap_or(0);
+            let allowed = download_allowed(id, std::time::Instant::now());
+            if !allowed {
+                ui_task(|| browser::toast("Onyx stopped this page from downloading more files."));
+            }
+            allowed as i32
         }
 
-        /// Saves straight to the Downloads folder, never overwriting an existing file.
+        /// Saves straight to the Downloads folder, never overwriting an existing file. Programs,
+        /// scripts and web pages ask first (the system's Save dialog), so no page can drop one silently.
         fn on_before_download(
             &self,
             _browser: Option<&mut Browser>,
@@ -696,7 +755,7 @@ wrap_download_handler! {
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| "download".into());
             let path = unique_path(&app::downloads_dir(), &name);
-            callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
+            callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), risky_download(&name) as i32);
             if let Some(item) = download_item {
                 let download = browser::Download {
                     id: item.id(),
@@ -1097,6 +1156,26 @@ fn first_string(list: &mut CefStringList) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn risky_downloads_and_floods() {
+        assert!(risky_download("setup.EXE") && risky_download("version.dll") && risky_download("page.html") && risky_download("x.svg"));
+        assert!(!risky_download("photo.jpg") && !risky_download("report.pdf") && !risky_download("archive.zip"));
+        let t = std::time::Instant::now();
+        assert!((0..5).all(|_| download_allowed(4242, t)));
+        assert!(!download_allowed(4242, t));
+        assert!(download_allowed(4243, t), "other pages are not affected");
+        assert!(download_allowed(4242, t + std::time::Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn local_files_that_run_scripts_stay_closed() {
+        assert!(blocked_local_file("file:///C:/Users/a/Downloads/evil.html"));
+        assert!(blocked_local_file("file:///C:/Users/a/Downloads/evil.html?x.pdf"));
+        assert!(blocked_local_file("FILE:///tmp/x.svg"));
+        assert!(!blocked_local_file("file:///C:/Users/a/Downloads/report.pdf"));
+        assert!(!blocked_local_file("https://example.com/a.html"));
+    }
 
     #[test]
     fn downloads_never_overwrite() {

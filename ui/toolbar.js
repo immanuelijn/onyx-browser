@@ -1,4 +1,4 @@
-// Onyx toolbar. Talks to the browser with onyxSend (console.log("onyx:<command> <arg>"));
+// Onyx toolbar. Talks to the browser with onyxSend (window.onyxNative("<command> <arg>"));
 // the browser calls onyx.render(state), onyx.toast(text), onyx.focusAddress() and friends.
 const send = onyxSend;
 const $ = (id) => document.getElementById(id);

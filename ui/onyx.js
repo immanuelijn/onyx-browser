@@ -1,6 +1,7 @@
 // Shared by Onyx's own pages: talking to the browser, preferences and the accent color.
-// Pages send `console.log("onyx:<command> <arg>")`; the browser answers through window.onyxReceive(kind, data).
-const onyxSend = (cmd, arg = '') => console.log(`onyx:${cmd} ${arg}`.trim());
+// Pages send commands with window.onyxNative (only Onyx's own pages have it, see renderer.rs);
+// the browser answers through window.onyxReceive(kind, data).
+const onyxSend = (cmd, arg = '') => window.onyxNative && onyxNative(`${cmd} ${arg}`.trim());
 
 // Preferences live in this profile's local storage (shared by all of Onyx's pages). The toolbar
 // sends them to the browser at start and whenever they change.

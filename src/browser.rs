@@ -453,13 +453,22 @@ pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: 
             with(|s| s.pending_login = Some(PendingLogin { tab, origin, username, password, update, at: Instant::now() }));
         }
         "done" => offer_save_password(tab),
+        "close" => {
+            if with(|s| s.menu_open.as_deref() == Some("logins")) {
+                hide_menu();
+            }
+        }
         "focus" if main_frame => {
             let logins = passwords::logins_for(&origin);
             let num = |i: usize| arg(i).parse::<i32>().unwrap_or(0);
             if logins.is_empty() || with(|s| s.active != tab) {
                 return;
             }
-            let Some(point) = point_in_window(browser, num(1), num(2) + 4) else { return };
+            // Keep the menu inside the page whatever position the page reports.
+            let Some(view) = with(|s| s.tabs.iter().find(|t| t.id == tab).map(|t| t.view.clone())) else { return };
+            let size = view.bounds();
+            let (x, y) = (num(1).clamp(0, size.width.max(0)), (num(2) + 4).clamp(0, size.height.max(0)));
+            let Some(point) = point_in_window(browser, x, y) else { return };
             with(|s| s.login_target = Some((tab, origin)));
             menus::show_logins(point, &logins.iter().map(|l| (l.id, l.username.clone())).collect::<Vec<_>>());
         }
@@ -661,7 +670,10 @@ pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) 
     menu_js(&format!("onyxMenu.show({items})"));
     menu.set_bounds(Some(&bounds));
     menu.set_visible(1);
-    view.request_focus();
+    // The saved-logins menu leaves focus in the login field, so typing keeps working.
+    if key != "logins" {
+        view.request_focus();
+    }
     with(|s| s.menu_open = Some(key.to_string()));
 }
 
@@ -1000,7 +1012,9 @@ pub fn render() {
                     "id": t.id,
                     "title": t.title,
                     "url": display_url(&t.url),
-                    "favicon": t.favicon,
+                    // The toolbar loads this itself: web and image addresses only, and nothing from
+                    // private tabs (its cache is on disk).
+                    "favicon": if t.private || !(t.favicon.starts_with("https://") || t.favicon.starts_with("http://") || t.favicon.starts_with("data:image/")) { "" } else { t.favicon.as_str() },
                     "loading": t.loading,
                     "pinned": t.pinned,
                     "muted": t.muted,

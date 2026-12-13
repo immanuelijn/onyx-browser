@@ -2,11 +2,15 @@
 // report('submit', username, password): the page sent a login form (Onyx asks to save it once
 //   the page moves on or the form goes away, so a mistyped password isn't offered).
 // report('done'): that login form went away without a new page (sites that log in by script).
-// report('focus', left, bottom, width): a login field got focus; Onyx may offer saved logins.
+// report('focus', left, bottom, width): the user clicked or tabbed into a login field; Onyx may
+//   offer saved logins. Never for focus a script moves: only after a real click or Tab.
+// report('close'): the user typed or clicked elsewhere, so the saved-logins menu goes away.
 (() => {
   const report = window.__onyxLogin;
   delete window.__onyxLogin;
   if (typeof report !== 'function') return;
+  // Taken before the page's scripts run, so a page can't fake where its fields are.
+  const rectOf = Element.prototype.getBoundingClientRect;
   const shown = (el) => el.isConnected && el.getClientRects().length > 0;
   const TEXT = /^(text|email|tel|)$/;
   const scope = (el) => (el && (el.form || (el.closest && el.closest('form')))) || document;
@@ -54,12 +58,29 @@
     if (button) capture(scope(button));
   }, true);
 
+  const isLoginField = (i) => i instanceof HTMLInputElement
+    && (i.type === 'password' || (TEXT.test(i.type) && !!scope(i).querySelector('input[type=password]')));
+  const offer = (i) => {
+    const r = rectOf.call(i);
+    report('focus', String(Math.round(r.left)), String(Math.round(r.bottom)), String(Math.round(r.width)));
+  };
+  // What the user last did with mouse or keyboard: focus that follows it is theirs.
+  let armed = { el: null, at: 0 };
+  addEventListener('pointerdown', (e) => {
+    if (!e.isTrusted) return;
+    armed = { el: e.target, at: Date.now() };
+    if (isLoginField(e.target) && document.activeElement === e.target) offer(e.target); // clicking a field that has focus
+    else report('close');
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    if (e.key === 'Tab') armed = { el: null, at: Date.now() };
+    else if (isLoginField(e.target) && e.key !== 'ArrowDown') report('close'); // typing: the menu gets out of the way
+  }, true);
   addEventListener('focusin', (e) => {
     const i = e.target;
-    if (!(i instanceof HTMLInputElement) || !e.isTrusted) return;
-    const isPassword = i.type === 'password';
-    if (!isPassword && !(TEXT.test(i.type) && scope(i).querySelector('input[type=password]'))) return;
-    const r = i.getBoundingClientRect();
-    report('focus', String(Math.round(r.left)), String(Math.round(r.bottom)), String(Math.round(r.width)));
+    if (!isLoginField(i) || Date.now() - armed.at > 1000) return;
+    const byUser = armed.el === null || armed.el === i || (armed.el instanceof HTMLLabelElement && armed.el.control === i);
+    if (byUser) offer(i);
   }, true);
 })();

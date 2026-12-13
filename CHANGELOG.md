@@ -10,7 +10,7 @@ The first release of Onyx for everyday use.
 
 **Fixed**
 - Clicks on the **+** button and on the close button of the right-most tab were often ignored. The window's drag area was placed as if the toolbar started at the window's edge instead of after the sidebar, so it covered those buttons. Menus now also open exactly under their buttons.
-- Security fixes from a full review before release (listed under 1.0.0 in SECURITY.md).
+- Security fixes from a full review before release, listed in SECURITY.md. The most important: links or files dropped onto Onyx's own views loaded there with full trust, and Onyx's command channel could be reached by a page that was just leaving. Also new: programs and scripts ask before downloading, pages can't flood you with downloads, and local web pages don't open in tabs.
 
 ## 0.7.0
 
