@@ -58,7 +58,7 @@
 
 ### Windows
 
-Windows 10 or 11, 64-bit.
+Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
 1. Download **[Onyx-Setup-1.0.0.exe](https://github.com/immanuelijn/onyx-browser/raw/main/download/Onyx-Setup-1.0.0.exe)** (192 MB) and run it.
    SHA-256: `4c5f88fa9b61ce1201d69a6d65989bde3e5064b450b61c82a6743bb75d6c086f`
@@ -73,7 +73,7 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 ### Mac (early)
 
-The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It's meant for macOS 11 or newer, Apple silicon or Intel, and isn't in `download/`; build it once:
+The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions), Apple silicon or Intel, and isn't in `download/`; build it once:
 
 - **On GitHub (no setup needed):** open the repo's **Actions** tab → **Build Onyx for Mac** → **Run workflow**, pick your Mac type, and download **Onyx-Setup-mac** from the finished run's Artifacts. The build downloads CEF (about 400 MB), so give it a while.
 - **On the Mac itself:** install [Rust](https://rustup.rs), CMake (`brew install cmake`) and Apple's command line tools (`xcode-select --install`), then run `./build-mac.sh`.
