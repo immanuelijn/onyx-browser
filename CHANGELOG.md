@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+**New**
+- When Onyx is already installed, setup offers two choices: **Update** (keeps your passwords, bookmarks, history and settings) or **Reinstall**, which erases them and installs a fresh copy after you confirm.
+
+**Fixed**
+- Browsers and Windows Defender could block the download as a virus. Setup ran hidden PowerShell commands to close Onyx and add shortcuts, and Onyx ran an encoded PowerShell script to show other browsers' icons in Import, which is how a lot of malware behaves. Setup now does this through Windows directly, and Import shows a letter for each browser on Windows instead of its icon.
+
 ## 1.0.1
 
 **Fixed**

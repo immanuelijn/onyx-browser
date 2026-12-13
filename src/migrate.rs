@@ -226,44 +226,11 @@ fn chromium_bookmarks(file: &Value) -> Vec<Visit> {
 }
 
 /// The browsers' own app icons as PNG data: URLs, taken from their programs on this computer
-/// (on Windows one PowerShell run for all of them).
+/// (macOS only: on Windows the page draws a letter tile, as pulling icons out of programs took a
+/// hidden PowerShell script, which antivirus programs rightly treat as suspicious).
 pub fn icons(sources: &[Source]) -> Vec<Option<String>> {
     let apps: Vec<Option<&PathBuf>> = sources.iter().map(|s| s.apps.iter().find(|p| p.exists())).collect();
     platform_icons(&apps)
-}
-
-#[cfg(target_os = "windows")]
-fn platform_icons(apps: &[Option<&PathBuf>]) -> Vec<Option<String>> {
-    use std::os::windows::process::CommandExt;
-    // WPF keeps the icon's transparency (System.Drawing's ToBitmap loses it).
-    let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
-    let list = apps.iter().map(|p| p.map(|p| quote(p)).unwrap_or("''".into())).collect::<Vec<_>>().join(",");
-    let script = format!(
-        r#"Add-Type -AssemblyName PresentationCore,WindowsBase
-Add-Type -Namespace OnyxIcons -Name N -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern uint PrivateExtractIcons(string f,int i,int cx,int cy,IntPtr[] h,int[] id,uint n,uint fl); [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);'
-foreach ($p in @({list})) {{
-  $out = '-'
-  try {{
-    $h = New-Object IntPtr[] 1; $id = New-Object int[] 1
-    if ($p -and [OnyxIcons.N]::PrivateExtractIcons($p, 0, 128, 128, $h, $id, 1, 0) -gt 0 -and $h[0] -ne [IntPtr]::Zero) {{
-      $img = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($h[0], [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
-      $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
-      $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($img))
-      $m = New-Object IO.MemoryStream; $enc.Save($m); $out = [Convert]::ToBase64String($m.ToArray())
-      [void][OnyxIcons.N]::DestroyIcon($h[0])
-    }}
-  }} catch {{}}
-  $out
-}}"#
-    );
-    let encoded = utf16_base64(&script);
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .output();
-    let text = output.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-    apps.iter().map(|_| lines.next().filter(|l| *l != "-").map(|b64| format!("data:image/png;base64,{b64}"))).collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -292,16 +259,9 @@ fn platform_icons(apps: &[Option<&PathBuf>]) -> Vec<Option<String>> {
         .collect()
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 fn platform_icons(apps: &[Option<&PathBuf>]) -> Vec<Option<String>> {
     apps.iter().map(|_| None).collect() // the page draws a letter tile
-}
-
-/// PowerShell's -EncodedCommand: base64 of UTF-16LE.
-#[cfg(any(target_os = "windows", test))]
-fn utf16_base64(text: &str) -> String {
-    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    crate::store::base64(&bytes)
 }
 
 #[cfg(test)]
@@ -341,10 +301,5 @@ mod tests {
         assert_eq!(visits.len(), 2);
         assert!(visits[0].time < visits[1].time && visits[0].url == "https://a.com/");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn encodes_powershell_commands() {
-        assert_eq!(utf16_base64("ab"), "YQBiAA==");
     }
 }

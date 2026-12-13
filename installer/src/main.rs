@@ -35,7 +35,7 @@ fn main() {
 
 /// No web view (or no window system): install, then start Onyx.
 fn install_without_window() {
-    if let Err(e) = install::install(&|_, what| eprintln!("{what}")).and_then(|_| install::open_onyx()) {
+    if let Err(e) = install::install(&|_, what| eprintln!("{what}"), false).and_then(|_| install::open_onyx()) {
         eprintln!("Onyx setup failed: {e}");
         std::process::exit(1);
     }
@@ -72,6 +72,8 @@ fn main() {
     let page = PAGE
         .replace("{{VERSION}}", VERSION)
         .replace("{{DEST}}", &html_escape(&install::destination_label()))
+        // null: not installed; "": installed, version unknown.
+        .replace("{{INSTALLED}}", &install::installed_version().map_or("null".into(), |v| js_string(&v)))
         .replace("{{ICON}}", &format!("data:image/png;base64,{}", base64(ICON)));
     let ipc = proxy.clone();
     let webview = WebViewBuilder::new()
@@ -122,9 +124,10 @@ fn handle(message: &str, ui: &EventLoopProxy<Ui>) {
         "close" => {
             let _ = ui.send_event(Ui::Quit);
         }
-        "install" | "install-closing-onyx" => {
+        "install" | "install-closing-onyx" | "reinstall" | "reinstall-closing-onyx" => {
             let ui = ui.clone();
-            let closing = message == "install-closing-onyx";
+            let closing = message.ends_with("-closing-onyx");
+            let erase = message.starts_with("reinstall");
             std::thread::spawn(move || {
                 let send = |js: String| {
                     let _ = ui.send_event(Ui::Run(js));
@@ -137,7 +140,7 @@ fn handle(message: &str, ui: &EventLoopProxy<Ui>) {
                         return send(format!("setup.failed({})", js_string(&e)));
                     }
                 }
-                let result = install::install(&|done, what| send(format!("setup.progress({done:.4}, {})", js_string(what))));
+                let result = install::install(&|done, what| send(format!("setup.progress({done:.4}, {})", js_string(what))), erase);
                 send(match result {
                     Ok(()) => "setup.done()".into(),
                     Err(e) => format!("setup.failed({})", js_string(&e)),

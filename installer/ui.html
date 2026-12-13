@@ -210,8 +210,19 @@
     <p class="tag">Private by default. Quiet by design.</p>
     <div class="actions">
       <button class="btn primary" id="install">Install Onyx<svg viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      <button class="btn" id="reinstall" hidden>Reinstall</button>
     </div>
-    <p class="where">Installs to <b>{{DEST}}</b> · your logins and settings are kept</p>
+    <p class="where" id="where">Installs to <b>{{DEST}}</b> · your logins and settings are kept</p>
+  </section>
+
+  <section class="scene" id="erase">
+    <img class="logo" src="{{ICON}}" alt="">
+    <h2>Reinstall from scratch?</h2>
+    <p class="sub">This erases your saved passwords, bookmarks, history, open tabs and settings, then installs a fresh copy of Onyx. It can't be undone. To keep them, choose Update instead.</p>
+    <div class="actions late">
+      <button class="btn primary" id="erase-go">Erase and reinstall</button>
+      <button class="btn" id="erase-back">Back</button>
+    </div>
   </section>
 
   <section class="scene" id="installing">
@@ -281,6 +292,16 @@ if (mac) {
   $('where-short').textContent = 'Applications folder';
 }
 
+// The installed Onyx's version: null if none, '' if unknown.
+const INSTALLED = {{INSTALLED}};
+if (INSTALLED !== null) {
+  const same = INSTALLED === '{{VERSION}}';
+  $('install').firstChild.textContent = same ? 'Update Onyx' : 'Update to {{VERSION}}';
+  $('reinstall').hidden = false;
+  $('where').textContent = (same ? 'Onyx {{VERSION}} is already installed' : INSTALLED ? `Onyx ${INSTALLED} is installed` : 'Onyx is installed')
+    + ' · Update keeps your logins and settings; Reinstall starts fresh';
+}
+let mode = 'install';
 let scene = null;
 /** Zoom cut to another scene; `punch` also kicks the background camera. */
 function show(id, punch = true) {
@@ -355,9 +376,12 @@ function start(message) {
   send(message);
 }
 
-$('install').onclick = () => start('install');
-$('force').onclick = () => start('install-closing-onyx');
-$('retry').onclick = () => start('install');
+$('install').onclick = () => start(mode = 'install');
+$('reinstall').onclick = () => show('erase');
+$('erase-go').onclick = () => start(mode = 'reinstall');
+$('erase-back').onclick = () => show('welcome');
+$('force').onclick = () => start(mode + '-closing-onyx');
+$('retry').onclick = () => start(mode);
 $('back').onclick = () => show('welcome');
 $('open').onclick = () => send('open');
 for (const id of ['close', 'finish', 'quit']) $(id).onclick = () => send('close');

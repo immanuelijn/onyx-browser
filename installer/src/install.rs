@@ -1,7 +1,7 @@
 //! What setup actually does: close a running Onyx, unpack the new version, add shortcuts.
 //! Windows: %LOCALAPPDATA%\Programs\Onyx (no admin rights). macOS: /Applications/Onyx.app,
 //! or ~/Applications when /Applications isn't writable. The profile (logins, settings) is
-//! kept elsewhere and never touched.
+//! kept elsewhere and only erased by a clean reinstall, which the user confirms first.
 
 use std::{
     fs,
@@ -42,22 +42,27 @@ pub fn destination_label() -> String {
 
 /// Is an Onyx from the destination (or the old TP) running?
 pub fn onyx_running() -> bool {
-    if cfg!(windows) {
-        powershell(&format!("{}; if (& $running) {{ exit 1 }}", running_script())).is_err()
-    } else {
-        Command::new("pgrep").args(["-f", "Onyx.app/Contents/MacOS/Onyx"]).output().is_ok_and(|o| o.status.success())
-    }
+    #[cfg(windows)]
+    return !win::onyx_processes(false).is_empty();
+    #[cfg(not(windows))]
+    Command::new("pgrep").args(["-f", "Onyx.app/Contents/MacOS/Onyx"]).output().is_ok_and(|o| o.status.success())
 }
 
 /// Closes Onyx. Unsaved form text in open tabs is lost, which the screen says before asking.
 pub fn close_onyx() -> Result<(), String> {
-    if cfg!(windows) {
-        powershell(&format!(
-            "{}; & $running | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; if (& $running) {{ exit 1 }}",
-            running_script()
-        ))
-        .map_err(|_| "Onyx could not be closed. Restart your computer, then run setup again.".to_string())
-    } else {
+    #[cfg(windows)]
+    {
+        win::onyx_processes(true);
+        for _ in 0..20 {
+            if !onyx_running() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        Err("Onyx could not be closed. Restart your computer, then run setup again.".into())
+    }
+    #[cfg(not(windows))]
+    {
         // Ask nicely first, so Onyx saves its session; then make sure.
         let _ = Command::new("osascript").args(["-e", "tell application \"Onyx\" to quit"]).status();
         for _ in 0..20 {
@@ -72,18 +77,59 @@ pub fn close_onyx() -> Result<(), String> {
     }
 }
 
-fn running_script() -> String {
-    format!(
-        "$dest = '{}'; $old = Join-Path $env:LOCALAPPDATA 'Programs\\TP'; \
-         $running = {{ Get-Process -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like \"$dest\\*\" -or $_.Path -like \"$old\\*\" }} }}",
-        destination().display()
-    )
+/// The installed Onyx's version: None if Onyx isn't installed, "" if it is but its version is
+/// unknown (Windows installs from before 1.0.1 didn't record it).
+pub fn installed_version() -> Option<String> {
+    let dest = destination();
+    if cfg!(target_os = "macos") {
+        let plist = fs::read_to_string(dest.join("Contents/Info.plist")).ok()?;
+        Some(plist_string(&plist, "CFBundleShortVersionString").unwrap_or_default())
+    } else {
+        dest.join("Onyx.exe").exists().then(|| fs::read_to_string(dest.join(VERSION_FILE)).unwrap_or_default().trim().to_string())
+    }
 }
 
-/// Unpacks Onyx. `report(fraction, what)` is called as files are written.
-pub fn install(report: &dyn Fn(f64, &str)) -> Result<(), String> {
+const VERSION_FILE: &str = "version.txt";
+
+fn plist_string(plist: &str, key: &str) -> Option<String> {
+    let after = &plist[plist.find(&format!("<key>{key}</key>"))?..];
+    let start = after.find("<string>")? + "<string>".len();
+    Some(after[start..start + after[start..].find("</string>")?].trim().to_string())
+}
+
+/// Logins, settings, history, bookmarks and the cache: what a clean reinstall erases.
+fn data_dir() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/Onyx")
+    } else {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData/Local")).join("Onyx")
+    }
+}
+
+fn erase_data() -> Result<(), String> {
+    let dir = data_dir();
+    if dir.exists() {
+        fs::remove_dir_all(&dir).map_err(|e| format!("Couldn't erase Onyx's data in {}: {e}", dir.display()))?;
+    }
+    // macOS keeps saved passwords in the Keychain, one item per login.
+    #[cfg(target_os = "macos")]
+    for _ in 0..10_000 {
+        let gone = Command::new("security").args(["delete-generic-password", "-s", "Onyx saved password"]).output();
+        if !gone.is_ok_and(|o| o.status.success()) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Unpacks Onyx. `report(fraction, what)` is called as files are written. `erase` also deletes
+/// the user's data first (a clean reinstall).
+pub fn install(report: &dyn Fn(f64, &str), erase: bool) -> Result<(), String> {
     let dest = destination();
     report(0.0, "Removing the previous version");
+    if erase {
+        erase_data()?;
+    }
     if dest.exists() {
         // Windows: the folder's contents (the folder itself may be open in Explorer). macOS: the old bundle.
         let result = if cfg!(windows) {
@@ -98,6 +144,10 @@ pub fn install(report: &dyn Fn(f64, &str)) -> Result<(), String> {
     fs::create_dir_all(&dest).map_err(|e| format!("Couldn't create {}: {e}", dest.display()))?;
 
     unpack(PAYLOAD, &dest, &|done, name| report(0.02 + done * 0.9, name)).map_err(|e| format!("Couldn't unpack Onyx: {e}"))?;
+
+    if cfg!(windows) {
+        fs::write(dest.join(VERSION_FILE), env!("CARGO_PKG_VERSION")).map_err(|e| format!("Couldn't write {VERSION_FILE}: {e}"))?;
+    }
 
     report(0.94, "Adding shortcuts");
     finish(&dest)?;
@@ -156,27 +206,95 @@ fn unpack(zip: &[u8], dest: &Path, report: &dyn Fn(f64, &str)) -> io::Result<()>
 fn finish(dest: &Path) -> Result<(), String> {
     // Desktop and Start-menu shortcuts; TP's old program files and shortcuts go. TP's profile
     // (%LOCALAPPDATA%\TP) is moved by Onyx itself on first start.
-    let script = format!(
-        r#"$dest = '{dest}'
-$shell = New-Object -ComObject WScript.Shell
-$startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-foreach ($dir in @([Environment]::GetFolderPath('Desktop'), $startMenu)) {{
-    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $dir 'TP.lnk')
-    $link = $shell.CreateShortcut((Join-Path $dir 'Onyx.lnk'))
-    $link.TargetPath = Join-Path $dest 'Onyx.exe'
-    $link.WorkingDirectory = $dest
-    $link.IconLocation = (Join-Path $dest 'ui\icon.ico') + ',0'
-    $link.Description = 'Onyx private browser'
-    $link.Save()
-}}
-$oldDest = Join-Path $env:LOCALAPPDATA 'Programs\TP'
-if (Test-Path $oldDest) {{
-    Get-ChildItem $oldDest | Where-Object {{ $_.Name -ne 'profile' }} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    if (-not (Get-ChildItem $oldDest)) {{ Remove-Item -Force $oldDest }}
-}}"#,
-        dest = dest.display().to_string().replace('\'', "''")
-    );
-    powershell(&script).map_err(|e| format!("Onyx is installed, but its shortcuts couldn't be added: {e}"))
+    let start_menu = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\Start Menu\\Programs"));
+    let dirs: Vec<PathBuf> = [win::desktop(), start_menu].into_iter().flatten().collect();
+    if dirs.is_empty() {
+        return Err("Onyx is installed, but its shortcuts couldn't be added: no Desktop or Start menu folder".into());
+    }
+    for dir in dirs {
+        let _ = fs::remove_file(dir.join("TP.lnk"));
+        let fail = |e: &dyn std::fmt::Display| format!("Onyx is installed, but its shortcuts couldn't be added: {e}");
+        let mut link = mslnk::ShellLink::new(dest.join("Onyx.exe")).map_err(|e| fail(&e))?;
+        link.set_working_dir(Some(dest.display().to_string()));
+        link.set_icon_location(Some(dest.join("ui\\icon.ico").display().to_string()));
+        link.set_name(Some("Onyx private browser".into()));
+        link.create_lnk(dir.join("Onyx.lnk")).map_err(|e| fail(&e))?;
+    }
+    if let Some(old) = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs\\TP")) {
+        for entry in fs::read_dir(&old).into_iter().flatten().flatten().filter(|e| e.file_name() != "profile") {
+            let _ = if entry.path().is_dir() { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
+        }
+        let _ = fs::remove_dir(&old); // only if now empty
+    }
+    Ok(())
+}
+
+/// Windows calls setup needs.
+#[cfg(windows)]
+mod win {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Com::CoTaskMemFree,
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
+            Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE},
+        },
+        UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath},
+    };
+
+    /// Process ids of Onyx (or the old TP) running from where setup installs; `kill` ends them.
+    pub fn onyx_processes(kill: bool) -> Vec<u32> {
+        let folders: Vec<String> = [Some(super::destination()), std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs\\TP"))]
+            .into_iter()
+            .flatten()
+            .map(|p| format!("{}\\", p.display()).to_lowercase())
+            .collect();
+        let mut found = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot.is_null() || snapshot as isize == -1 {
+                return found;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | if kill { PROCESS_TERMINATE } else { 0 }, 0, entry.th32ProcessID);
+                if !process.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    if QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                        let path = OsString::from_wide(&buf[..len as usize]).to_string_lossy().to_lowercase();
+                        if folders.iter().any(|f| path.starts_with(f)) {
+                            found.push(entry.th32ProcessID);
+                            if kill {
+                                TerminateProcess(process, 1);
+                            }
+                        }
+                    }
+                    CloseHandle(process);
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        found
+    }
+
+    /// The Desktop folder (which OneDrive may have moved).
+    pub fn desktop() -> Option<PathBuf> {
+        unsafe {
+            let mut path = std::ptr::null_mut();
+            if SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut path) != 0 {
+                return None;
+            }
+            let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+            let result = PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(path, len)));
+            CoTaskMemFree(path as *const _);
+            Some(result)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -198,22 +316,16 @@ pub fn open_onyx() -> Result<(), String> {
     result.map(|_| ()).map_err(|e| format!("Couldn't start Onyx: {e}"))
 }
 
-/// Runs a PowerShell script without a console window. Err holds its error output.
-fn powershell(script: &str) -> Result<(), String> {
-    let mut command = Command::new("powershell");
-    command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let out = command.output().map_err(|e| format!("could not start PowerShell: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_version_from_info_plist() {
+        let plist = "<dict>\n  <key>CFBundleName</key><string>Onyx</string>\n  <key>CFBundleShortVersionString</key><string>1.0.1</string>\n</dict>";
+        assert_eq!(plist_string(plist, "CFBundleShortVersionString").as_deref(), Some("1.0.1"));
+        assert_eq!(plist_string(plist, "Missing"), None);
+    }
 
     #[test]
     fn unpacks_files_dirs_and_symlinks() {
