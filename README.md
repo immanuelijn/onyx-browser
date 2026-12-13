@@ -61,7 +61,7 @@
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
 1. Download **[Onyx-Setup-1.0.2.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.2.exe)** (192 MB) and run it.
-   SHA-256: `e78034c94dd7219f1af173fb71741b91fe5941886776e8cd2455da8c821cc0a2`
+   SHA-256: `10c940664474c5e687b2709ea02b76a8743dfe4fd702433f93b5639ba0e01e0d`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 

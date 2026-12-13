@@ -159,7 +159,7 @@ function createTab(id) {
     <button class="audio"></button>
     <button class="x" aria-label="Close tab">${icon('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 12)}</button>`;
   const img = el.querySelector('img');
-  img.onerror = () => img.removeAttribute('src');
+  img.onerror = () => { const fallback = fallbackIcon(el.dataset.url); if (img.getAttribute('src') !== fallback) img.src = fallback; };
   // Left click activates (and can start a drag); the close button and middle click close.
   // mousedown on ✕ must not activate: that re-render used to swallow the click.
   el.addEventListener('mousedown', (e) => {
@@ -195,9 +195,16 @@ function updateTab(el, tab) {
   const title = tab.title || tab.url || 'New Tab';
   const titleEl = el.querySelector('.title');
   if (titleEl.textContent !== title) titleEl.textContent = el.title = title;
+  el.dataset.url = tab.url;
   const img = el.querySelector('img');
-  if (tab.favicon) { if (img.getAttribute('src') !== tab.favicon) img.src = tab.favicon; }
-  else img.removeAttribute('src');
+  const src = tab.favicon || fallbackIcon(tab.url);
+  if (img.getAttribute('src') !== src) img.src = src;
+}
+
+/** Onyx's logo for the new tab page and Onyx's own pages, a globe for sites without an icon. */
+function fallbackIcon(url) {
+  if (!url || url.startsWith('onyx://')) return 'icon.png';
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c9c9d1" stroke-width="1.3">${ICONS.globe}</svg>`)}`;
 }
 
 function closeAnimation(el) {

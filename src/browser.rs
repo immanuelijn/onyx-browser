@@ -1043,6 +1043,11 @@ fn reply(browser: &Browser, kind: &str, data: Value) {
     }
 }
 
+/// Sends an Onyx page the saved icons of these sites (comma-separated).
+pub fn send_icons(page: &Browser, sites: &str) {
+    reply(page, "icons", page_data("icons", sites));
+}
+
 fn zoom_percent(browser: &Browser) -> f64 {
     let level = browser.host().map(|h| h.zoom_level()).unwrap_or(0.0);
     (1.2f64.powf(level) * 100.0).round()
@@ -1478,6 +1483,9 @@ pub fn command(line: &str, source: Option<Browser>) {
             if let Some(source) = source {
                 let (kind, rest) = arg.split_once(' ').unwrap_or((arg, ""));
                 reply(&source, kind, page_data(kind, rest));
+                if kind == "icons" {
+                    crate::client::fetch_icons(&source, rest);
+                }
             }
         }
         "history-delete" => store::delete_visits(arg),

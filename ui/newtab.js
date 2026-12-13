@@ -113,8 +113,9 @@ $('searchForm').onsubmit = (e) => {
   if (q) location.href = (SEARCH_ENGINES[loadPrefs().search] || SEARCH_ENGINES.ddg).url(q);
 };
 
-// ---------- Speed dial and suggestions. Icons were saved by Onyx while you browsed, so this page
-// contacts no website; sites without a saved icon get a letter tile. ----------
+// ---------- Speed dial and suggestions. Icons were saved by Onyx while you browsed; for sites it
+// hasn't seen yet it fetches the site's own /favicon.ico (never a third-party icon service), and
+// sites without one get a letter tile. ----------
 const MAX_SHORTCUTS = 12;
 const loadShortcuts = () => loadList('onyx-shortcuts');
 const saveShortcuts = (list) => localStorage.setItem('onyx-shortcuts', JSON.stringify(list));

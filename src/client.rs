@@ -2,7 +2,9 @@
 
 use crate::{app, browser, menus, renderer, shields, store};
 use cef::*;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI32, Ordering}};
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering}};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -1099,22 +1101,66 @@ fn save_icon(browser: &Browser, icon_url: &str) {
     let page = browser.main_frame().map(|f| owned(f.url())).unwrap_or_default();
     let Some(site) = store::site_of(&page).filter(|s| !store::has_icon(s)) else { return };
     if let Some(host) = browser.host() {
-        host.download_image(Some(&CefString::from(icon_url)), 1, 64, 0, Some(&mut IconDownload::new(site)));
+        host.download_image(Some(&CefString::from(icon_url)), 1, 64, 0, Some(&mut IconDownload::new(site, None)));
     }
+}
+
+/// Sites on Onyx's pages that have no saved icon yet (bookmarks and history imported from
+/// another browser, never opened in Onyx): fetch each one's /favicon.ico once per run, then send
+/// `page` its icons again. Only contacts sites the user bookmarked or visited.
+pub fn fetch_icons(page: &Browser, sites: &str) {
+    thread_local! {
+        static TRIED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    }
+    if browser::is_private(page) {
+        return;
+    }
+    let missing: Vec<String> = sites
+        .split(',')
+        .filter(|s| icon_site(s) && !store::has_icon(s))
+        .filter(|s| TRIED.with(|t| t.borrow_mut().insert(s.to_string())))
+        .take(60)
+        .map(String::from)
+        .collect();
+    let Some(host) = page.host().filter(|_| !missing.is_empty()) else { return };
+    let batch = IconBatch { left: Arc::new(AtomicUsize::new(missing.len())), page: page.clone(), sites: sites.to_string() };
+    for site in missing {
+        let url = CefString::from(format!("https://{site}/favicon.ico").as_str());
+        host.download_image(Some(&url), 1, 64, 0, Some(&mut IconDownload::new(site, Some(batch.clone()))));
+    }
+}
+
+/// A host name, so a page can't make Onyx fetch anything else.
+fn icon_site(site: &str) -> bool {
+    site.len() <= 253 && site.contains('.') && !site.starts_with(['.', '-']) && site.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+#[derive(Clone)]
+struct IconBatch {
+    left: Arc<AtomicUsize>,
+    page: Browser,
+    sites: String,
 }
 
 wrap_download_image_callback! {
     struct IconDownload {
         site: String,
+        batch: Option<IconBatch>,
     }
 
     impl DownloadImageCallback {
         fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: ::std::os::raw::c_int, image: Option<&mut Image>) {
             let (mut width, mut height) = (0, 0);
-            let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut width), Some(&mut height))) else { return };
-            let mut bytes = vec![0u8; png.size()];
-            if png.size() > 0 && png.size() < 200_000 && png.data(Some(&mut bytes), 0) == bytes.len() {
-                store::set_icon(&self.site, &bytes);
+            if let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut width), Some(&mut height))) {
+                let mut bytes = vec![0u8; png.size()];
+                if png.size() > 0 && png.size() < 200_000 && png.data(Some(&mut bytes), 0) == bytes.len() {
+                    store::set_icon(&self.site, &bytes);
+                }
+            }
+            if let Some(batch) = &self.batch {
+                if batch.left.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    browser::send_icons(&batch.page, &batch.sites);
+                }
             }
         }
     }
@@ -1170,6 +1216,8 @@ mod tests {
 
     #[test]
     fn local_files_that_run_scripts_stay_closed() {
+        assert!(icon_site("github.com") && icon_site("sub.example-site.co.uk"));
+        assert!(!icon_site("evil.com/x") && !icon_site("a.com:8080") && !icon_site("localhost") && !icon_site("-x.com"));
         assert!(blocked_local_file("file:///C:/Users/a/Downloads/evil.html"));
         assert!(blocked_local_file("file:///C:/Users/a/Downloads/evil.html?x.pdf"));
         assert!(blocked_local_file("FILE:///tmp/x.svg"));
