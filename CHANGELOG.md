@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+**Fixed**
+- Searching and clicking the toolbar's buttons did nothing on some PCs, and on Macs the window stayed black. Onyx recognized its own pages by the exact text of their address, which Chromium writes slightly differently (for example with a user name containing ' or brackets, or a lower-case drive letter), so Onyx refused its own toolbar. It now compares the actual folder. On Macs the folder was also written with a ".." in it.
+
 ## 1.0.0 · The Release
 
 The first release of Onyx for everyday use.

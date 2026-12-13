@@ -162,8 +162,55 @@ pub fn ui_url(page: &str) -> String {
     format!("file://{}", encode(&path, "/:"))
 }
 
+/// Is this one of Onyx's own pages? Compares the file path, not the URL text: Chromium escapes
+/// some characters differently than encode() and writes the drive letter as C:, which made
+/// a text match fail on some PCs (every toolbar click and search was then refused).
 pub fn is_ui_url(url: &str) -> bool {
-    url.starts_with(&ui_url(""))
+    ui_page(url).is_some()
+}
+
+/// The part of an Onyx page's URL after the ui folder ("settings.html#passwords"), or None.
+fn ui_page(url: &str) -> Option<&str> {
+    let dir = app::ui_dir().to_string_lossy().replace('\\', "/");
+    page_in_dir(url, &dir)
+}
+
+fn page_in_dir<'a>(url: &'a str, dir: &str) -> Option<&'a str> {
+    let rest = url.strip_prefix("file://")?;
+    let end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let path = String::from_utf8_lossy(&percent_decode(&rest[..end])).into_owned();
+    if path.split(['/', '\\']).any(|part| part == "..") {
+        return None;
+    }
+    let dir = format!("/{}/", dir.trim_start_matches('/').trim_end_matches('/'));
+    // Windows and macOS folders ignore letter case (and Chromium upper-cases the drive letter).
+    let inside = if cfg!(target_os = "linux") {
+        path.starts_with(&dir)
+    } else {
+        path.len() >= dir.len() && path.is_char_boundary(dir.len()) && path[..dir.len()].eq_ignore_ascii_case(&dir)
+    };
+    // The page is the file name: Onyx's pages all sit directly in the ui folder.
+    inside.then(|| &rest[rest[..end].rfind('/').map_or(0, |i| i + 1)..])
+}
+
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 pub fn new_tab_url(private: bool) -> String {
@@ -172,7 +219,7 @@ pub fn new_tab_url(private: bool) -> String {
 
 /// Onyx's pages as the address bar shows them: onyx://settings, onyx://history... The new tab page shows nothing.
 pub fn display_url(url: &str) -> String {
-    let Some(page) = url.strip_prefix(&ui_url("")) else { return url.to_string() };
+    let Some(page) = ui_page(url) else { return url.to_string() };
     let (file, hash) = page.split_once('#').unwrap_or((page, ""));
     match file.split('?').next().unwrap_or_default() {
         "library.html" if !hash.is_empty() => format!("onyx://{hash}"),
@@ -1460,6 +1507,40 @@ pub fn command(line: &str, source: Option<Browser>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_onyx_pages_as_chromium_writes_them() {
+        let win = "C:/Users/John's PC (2)/AppData/Local/Programs/Onyx/ui";
+        // Our own encoding and Chromium's (which keeps ' and ( ) and may change the drive letter's case).
+        for url in [
+            ui_url_for(win, "toolbar.html"),
+            "file:///C:/Users/John's%20PC%20(2)/AppData/Local/Programs/Onyx/ui/toolbar.html".into(),
+        ] {
+            assert_eq!(page_in_dir(&url, win), Some("toolbar.html"), "{url}");
+        }
+        if !cfg!(target_os = "linux") {
+            let lower = "file:///c:/users/john's%20pc%20(2)/appdata/local/programs/onyx/ui/settings.html#passwords";
+            assert_eq!(page_in_dir(lower, win), Some("settings.html#passwords"));
+        }
+        let mac = "/Applications/Onyx.app/Contents/Resources/ui";
+        assert_eq!(page_in_dir("file:///Applications/Onyx.app/Contents/Resources/ui/newtab.html?private", mac), Some("newtab.html?private"));
+        // Not Onyx's: other folders, look-alike folder names, climbing out, web pages.
+        for url in [
+            "file:///C:/Users/John's%20PC%20(2)/Downloads/toolbar.html",
+            "file:///C:/Users/John's%20PC%20(2)/AppData/Local/Programs/Onyx/uifake/toolbar.html",
+            "file:///C:/Users/John's%20PC%20(2)/AppData/Local/Programs/Onyx/ui/../evil.html",
+            "file:///C:/Users/John's%20PC%20(2)/AppData/Local/Programs/Onyx/ui/%2E%2E/evil.html",
+            "https://example.com/C:/Users/John's%20PC%20(2)/AppData/Local/Programs/Onyx/ui/toolbar.html",
+        ] {
+            assert_eq!(page_in_dir(url, win), None, "{url}");
+        }
+        assert!(is_ui_url(&ui_url("toolbar.html")));
+        assert_eq!(display_url(&ui_url("settings.html")), "onyx://settings");
+    }
+
+    fn ui_url_for(dir: &str, page: &str) -> String {
+        format!("file:///{}", encode(&format!("{dir}/{page}"), "/:"))
+    }
 
     #[test]
     fn address_bar_input() {
