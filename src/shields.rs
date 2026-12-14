@@ -27,9 +27,37 @@ pub struct Config {
     pub strip: bool,
     /// Block YouTube's video ads.
     pub youtube: bool,
+    /// Fingerprinting protection: pages get slightly made-up canvas, WebGL, audio and CPU values.
+    pub fingerprint: bool,
+    /// Sites (registrable domains) where the user turned fingerprinting protection off.
+    pub fp_off: Vec<String>,
+    /// Random each time Onyx starts: each site's made-up values are derived from it.
+    pub seed: u32,
 }
 
-static CONFIG: RwLock<Config> = RwLock::new(Config { off: Vec::new(), gpc: true, strip: true, youtube: true });
+static CONFIG: RwLock<Config> =
+    RwLock::new(Config { off: Vec::new(), gpc: true, strip: true, youtube: true, fingerprint: true, fp_off: Vec::new(), seed: 0 });
+
+impl Config {
+    /// Does this page (by host) get fingerprinting protection?
+    pub fn farbles(&self, host: &str) -> bool {
+        let site = registrable_domain(host);
+        self.fingerprint && !self.off.contains(&site) && !self.fp_off.contains(&site)
+    }
+
+    /// The number a site's made-up values come from: the same all session, different per site.
+    pub fn seed_for(&self, host: &str) -> u32 {
+        // FNV-1a over the site, mixed with the session's random seed.
+        registrable_domain(host).bytes().fold(0x811c9dc5u32 ^ self.seed, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+    }
+}
+
+/// A new random number each time Onyx starts (see Config::seed).
+pub fn session_seed() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    static SEED: OnceLock<u32> = OnceLock::new();
+    *SEED.get_or_init(|| std::collections::hash_map::RandomState::new().build_hasher().finish() as u32)
+}
 /// Goes up with every change, so page processes can tell new settings from old copies.
 pub static CONFIG_VERSION: AtomicU64 = AtomicU64::new(1);
 

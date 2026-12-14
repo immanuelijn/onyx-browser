@@ -61,7 +61,7 @@
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
 1. Download **[Onyx-Setup-1.0.2.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.2.exe)** (192 MB) and run it.
-   SHA-256: `05d390f66d547737b1548a9df62124cd7c6e94b472a5d1e01582690ea8599325`
+   SHA-256: `e82486249e4da39a1cf8a4b04d420d62af5ed69f63cb37df9310b92eaf8067b1`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -96,6 +96,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Not detected** | Sites that check "did my ad script load?" get harmless stand-ins (Google Ads, Tag Manager, Analytics, Amazon, IMA video ads) served from memory, and uBlock Origin's anti-adblock rules run on the sites that need them, with Onyx's own scriptlets. Some sites still detect blocking; those need a site-specific rule. |
 | **YouTube ads** | Onyx removes ad data from YouTube's player responses, hides ad slots and skips any ad that still plays. |
 | **Cookie notices** | uBlock Origin's cookie-notice list hides most "Accept cookies" banners. |
+| **Fingerprinting protection** | Canvas, WebGL, audio and CPU-core values get small made-up changes, different per site and per session, so trackers can't recognize your computer. |
 | **Shields panel** | Click the shield to turn Shields off for one site, see what was blocked on the page, block a site's scripts, have Onyx forget a site when you close it, or clear its data. |
 | **Shields stats** | Trackers and ads blocked, bandwidth saved and time saved, on the new tab page. Bandwidth and time are estimates (50 KB and 50 ms per block). |
 | **Tracking parameters** | `utm_*`, `fbclid`, `gclid` and similar are removed from links before the page loads. |

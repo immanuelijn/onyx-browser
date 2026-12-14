@@ -4,10 +4,13 @@
 
 **New**
 - When Onyx is already installed, setup offers two choices: **Update** (keeps your passwords, bookmarks, history and settings) or **Reinstall**, which erases them and installs a fresh copy after you confirm.
+- **Fingerprinting protection**, on by default. Sites get slightly made-up values for what trackers measure to recognize your computer: canvas and WebGL drawings, audio processing, your graphics card's name and the number of processor cores. Each site sees different values, and they change every time Onyx starts, so sites can't link your visits; pages look and work the same. It also covers blank iframes, a common way around such protection. Turn it off for one site in the Shields panel, or for all in Settings → Shields.
 - **A new Shields panel.** Click the shield for: the site with a big Shields switch, how many trackers and ads were blocked (click to see which), and under Advanced options **Block scripts** (turns JavaScript off for that site) and **Forget me when I close this site** (erases its cookies and data when its last tab closes). Plus **Clear site data** and a link to Shields settings.
 - Bookmarks, shortcuts and suggestions show the sites' real icons, including bookmarks imported from another browser: Onyx fetches each site's own icon once instead of showing a letter. New tabs show Onyx's logo, and sites without an icon a globe.
 
 **Fixed**
+- Setup could, on a PC with a broken AppData setting, have deleted a folder named Onyx next to where it was started; it now refuses anything that isn't a full path in your user folder.
+- Block scripts now covers both example.com and www.example.com.
 - Browsers and Windows Defender could block the download as a virus. Setup ran hidden PowerShell commands to close Onyx and add shortcuts, and Onyx ran an encoded PowerShell script to show other browsers' icons in Import, which is how a lot of malware behaves. Setup now does this through Windows directly, and Import shows a letter for each browser on Windows instead of its icon.
 
 ## 1.0.1

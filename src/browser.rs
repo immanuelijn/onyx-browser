@@ -720,6 +720,11 @@ pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) 
     bounds.height = bounds.height.min(area.height - 8);
     menu_js(&format!("onyxMenu.show({items})"));
     menu.set_bounds(Some(&bounds));
+    // The Shields panel appears once it has drawn and sent its height ("menu-size"), not as an empty box.
+    if key == "shieldmenu" {
+        with(|s| s.menu_open = Some(key.to_string()));
+        return;
+    }
     menu.set_visible(1);
     // The saved-logins menu leaves focus in the login field, so typing keeps working.
     if key != "logins" {
@@ -1185,9 +1190,14 @@ fn apply_prefs(json: &str) {
         gpc: flag("gpc"),
         strip: flag("strip"),
         youtube: flag("youtube"),
+        fingerprint: flag("fingerprint"),
+        fp_off: prefs["fpOff"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect(),
+        seed: shields::session_seed(),
     };
     let changed = config != shields::config();
     shields::set_config(config);
+    static FIRST_PREFS: std::sync::Once = std::sync::Once::new();
+    FIRST_PREFS.call_once(|| client::ui_task_later(5000, forget_at_start));
     with(|s| {
         s.search = prefs["search"].as_str().unwrap_or("ddg").into();
         s.startup = prefs["startup"].as_str().unwrap_or("restore").into();
@@ -1240,7 +1250,7 @@ fn show_in_folder(path: &str) {
 // ---------- Shields panel ----------
 
 /// What the Shields panel shows for the active tab.
-fn shields_panel_data() -> Value {
+pub fn shields_panel_data() -> Value {
     let Some(browser) = active_browser() else { return Value::Null };
     let url = browser.main_frame().map(|f| client::owned(f.url())).unwrap_or_default();
     let Some(host) = shields::host_of(&url) else { return json!({ "site": null }) };
@@ -1252,6 +1262,7 @@ fn shields_panel_data() -> Value {
         "blocked": shields::blocked_on_page(browser.identifier()),
         "list": shields::blocked_list(browser.identifier()),
         "scripts": scripts_blocked(&browser, &url),
+        "fingerprint": shields::config().fingerprint,
         "private": is_private(&browser),
         "favicon": if favicon.starts_with("https://") || favicon.starts_with("data:image/") { favicon } else { String::new() },
     })
@@ -1272,18 +1283,40 @@ fn forget_closed_sites() {
         if s.forget.is_empty() && s.forget_open.is_empty() {
             return Vec::new();
         }
-        let open: Vec<String> = s
-            .tabs
-            .iter()
-            .filter(|t| !t.private)
-            .filter_map(|t| shields::host_of(&t.url).map(|h| shields::registrable_domain(&h)))
-            .filter(|site| s.forget.contains(site))
-            .collect();
-        let gone = s.forget_open.iter().filter(|site| !open.contains(site)).cloned().collect();
+        let open = forget_sites_open(s);
+        // Only sites still marked: unticking "Forget me" must not erase the site you're on.
+        let gone = s.forget_open.iter().filter(|site| s.forget.contains(site) && !open.contains(site)).cloned().collect();
         s.forget_open = open;
         gone
     });
     for site in gone {
+        // A few seconds' grace: a sign-in often bounces the tab through another site and back.
+        client::ui_task_later(5000, move || {
+            if with(|s| s.forget.contains(&site) && !forget_sites_open(s).contains(&site)) {
+                clear_site(&site);
+            }
+        });
+    }
+}
+
+fn forget_sites_open(s: &State) -> Vec<String> {
+    s.tabs
+        .iter()
+        .filter(|t| !t.private)
+        .filter_map(|t| shields::host_of(&t.url).map(|h| shields::registrable_domain(&h)))
+        .filter(|site| s.forget.contains(site))
+        .collect()
+}
+
+/// Is this site marked "Forget me when I close this site"?
+pub fn forgets(site: &str) -> bool {
+    with(|s| s.forget.iter().any(|f| f == site || site.ends_with(&format!(".{f}"))))
+}
+
+/// At start: sites marked "Forget me" that were open when Onyx last quit, and aren't open again.
+fn forget_at_start() {
+    let sites: Vec<String> = with(|s| s.forget.iter().filter(|site| !forget_sites_open(s).contains(site)).cloned().collect());
+    for site in sites {
         clear_site(&site);
     }
 }
@@ -1526,6 +1559,12 @@ pub fn command(line: &str, source: Option<Browser>) {
                 let mut bounds = menu.bounds();
                 bounds.height = height.clamp(60, (window.bounds().height - bounds.y - 4).max(60));
                 menu.set_bounds(Some(&bounds));
+                if menu.is_visible() == 0 && with(|s| s.menu_open.is_some()) {
+                    menu.set_visible(1);
+                    if let Some(view) = with(|s| s.menu_view.clone()) {
+                        view.request_focus();
+                    }
+                }
             }
         }
         "scripts-toggle" => {
@@ -1535,14 +1574,23 @@ pub fn command(line: &str, source: Option<Browser>) {
                 return;
             }
             let blocked = !scripts_blocked(&browser, &url);
+            let Some(host) = shields::host_of(&url) else { return };
+            let site = shields::registrable_domain(&host);
             if let Some(context) = browser.host().and_then(|h| h.request_context()) {
-                let u = CefString::from(url.as_str());
                 let value = if blocked { ContentSettingValues::BLOCK } else { ContentSettingValues::DEFAULT };
-                context.set_content_setting(Some(&u), Some(&u), ContentSettingTypes::JAVASCRIPT, value);
+                // Chromium keeps this per address: cover the page, the site, and its www. form.
+                for target in [url.clone(), format!("https://{site}/"), format!("https://www.{site}/"), format!("http://{site}/"), format!("http://www.{site}/")] {
+                    let u = CefString::from(target.as_str());
+                    context.set_content_setting(Some(&u), Some(&u), ContentSettingTypes::JAVASCRIPT, value);
+                }
             }
             browser.reload();
         }
         "site-clear" => {
+            // Private tabs keep nothing to clear (and this would clear the normal profile's data).
+            if active.as_ref().is_some_and(is_private) {
+                return;
+            }
             if let Some(site) = active.as_ref().and_then(|b| b.main_frame()).and_then(|f| shields::host_of(&client::owned(f.url()))) {
                 let site = shields::registrable_domain(&site);
                 clear_site(&site);

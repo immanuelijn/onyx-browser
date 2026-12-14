@@ -93,7 +93,7 @@
 
     window.onyxMenu = {
       show(next) {
-        if (next.panel) return openPanel();
+        if (next.panel) return openPanel(next.data);
         closePanel();
         items = next;
         selected = -1;
@@ -144,15 +144,16 @@
 
     // ---------- The Shields panel (onyxMenu.show({ panel: 'shields' })) ----------
     const panel = document.getElementById('panel');
-    let panelOpen = false, panelData = null, panelTimer = 0;
+    let panelOpen = false, panelData = null, panelTimer = 0, panelShape = '';
+    const esc = (text) => String(text).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
     let listOpen = false;
     const advOpen = () => localStorage.getItem('onyx-shields-advanced') === '1';
 
-    function openPanel() {
-      panelOpen = true; panelData = null; listOpen = false;
+    function openPanel(data) {
+      panelOpen = true; panelData = null; listOpen = false; panelShape = '';
       document.body.classList.add('panel');
       panel.replaceChildren();
-      onyxSend('data', 'shields');
+      window.onyxReceive('shields', data); // drawn at once; the browser shows the panel when it reports its size
       clearInterval(panelTimer);
       panelTimer = setInterval(() => onyxSend('data', 'shields'), 1000); // the count keeps climbing while a page loads
     }
@@ -164,8 +165,11 @@
     }
     window.onyxReceive = (kind, data) => {
       if (kind !== 'shields' || !panelOpen) return;
-      if (JSON.stringify(data) === JSON.stringify(panelData)) return; // nothing new: don't redraw under the mouse
+      if (JSON.stringify(data) === JSON.stringify(panelData)) return;
       panelData = data;
+      // While a page loads only the count and list change: update those in place, so clicks,
+      // hover and keyboard focus aren't lost to a redraw.
+      if (shapeOf(data) === panelShape && data && data.site) return updateCount();
       drawPanel();
     };
     /** Blocked addresses grouped by host, busiest first. */
@@ -178,10 +182,25 @@
       }
       return [...hosts].sort((a, b) => b[1] - a[1]);
     }
+    /** Everything the panel's layout depends on, apart from the count and list. */
+    const shapeOf = (data) => JSON.stringify({ ...data, blocked: 0, list: [] }) + listOpen + advOpen() + JSON.stringify(loadPrefs().fpOff) + JSON.stringify(loadPrefs().forget);
+    /** The blocked count and list, updated in place. */
+    function updateCount() {
+      const d = panelData, count = document.getElementById('pcount');
+      if (!count) return;
+      count.querySelector('b').textContent = d.blocked;
+      count.querySelector('.grow').textContent = `${d.blocked === 1 ? 'tracker or ad' : 'trackers and ads'} blocked`;
+      const box = panel.querySelector('.blocked');
+      if (box) {
+        box.innerHTML = d.list.length
+          ? blockedHosts(d.list).map(([h, n]) => `<div><span>${esc(h)}</span><span>${n}</span></div>`).join('')
+          : '<div class="none">Nothing blocked on this page yet.</div>';
+      }
+      onyxSend('menu-size', Math.ceil(panel.getBoundingClientRect().height));
+    }
     function drawPanel() {
       const d = panelData;
-      // Keep scroll position and focus out of it: the panel redraws every second.
-      const scroll = panel.querySelector('.blocked')?.scrollTop || 0;
+      panelShape = shapeOf(d);
       if (!d || !d.site) {
         panel.innerHTML = `<div class="ph"><div class="fav">${onyxIcon('shield', 20)}</div><div class="who"><div class="site">Shields</div>
           <div class="state">Shields work on websites. This page isn't one.</div></div></div>
@@ -196,18 +215,20 @@
             <input type="checkbox" class="switch big" id="pon" aria-label="Shields for this site" ${d.on ? 'checked' : ''}>
           </div>
           <button class="count${listOpen ? ' open' : ''}" id="pcount" aria-expanded="${listOpen}">
-            <b>${d.blocked}</b><span class="grow">${d.blocked === 1 ? 'tracker or ad' : 'trackers and ads'} blocked</span>${onyxIcon('chevron')}
+            <b></b><span class="grow"></span>${onyxIcon('chevron')}
           </button>
-          ${listOpen ? `<div class="blocked">${d.list.length ? blockedHosts(d.list).map(([h, n]) => `<div><span>${h.replace(/[<>&"]/g, '')}</span><span>${n}</span></div>`).join('') : '<div class="none">Nothing blocked on this page yet.</div>'}</div>` : ''}
+          ${listOpen ? '<div class="blocked"></div>' : ''}
           <div class="rule"></div>
           <button class="adv${advOpen() ? ' open' : ''}" id="padv" aria-expanded="${advOpen()}">${onyxIcon('settings')}<span class="grow">Advanced options</span>${onyxIcon('chevron')}</button>
           ${advOpen() ? `
-            <label class="row">${onyxIcon('code')}<span class="grow">Block scripts<span class="desc">Turns JavaScript off on ${d.site}. Many sites need it.</span></span>
+            <label class="row">${onyxIcon('code')}<span class="grow">Block scripts<span class="desc">Turns JavaScript off on ${esc(d.site)}. Many sites need it.</span></span>
               <input type="checkbox" class="switch" id="pscripts" ${d.scripts ? 'checked' : ''} ${d.private ? 'disabled' : ''}></label>
+            <label class="row">${onyxIcon('fingerprint')}<span class="grow">Block fingerprinting<span class="desc">${d.fingerprint ? 'Gives this site made-up device details.' : 'Turned off for all sites in Settings.'}</span></span>
+              <input type="checkbox" class="switch" id="pfp" ${d.fingerprint && !loadPrefs().fpOff.includes(d.site) ? 'checked' : ''} ${d.fingerprint ? '' : 'disabled'}></label>
             ${d.private ? '' : `<label class="row">${onyxIcon('trash')}<span class="grow">Forget me when I close this site<span class="desc">Erases its cookies and data when its last tab closes.</span></span>
               <input type="checkbox" class="switch" id="pforget" ${forget ? 'checked' : ''}></label>`}` : ''}
           <div class="rule" style="margin:0"></div>
-          <div class="buttons"><button id="pclear">Clear site data</button><button id="psettings">Shields settings</button></div>
+          <div class="buttons">${d.private ? '' : '<button id="pclear">Clear site data</button>'}<button id="psettings">Shields settings</button></div>
           <div class="note">If this site seems broken, turn Shields off for it.</div>`;
         const fav = panel.querySelector('.fav');
         if (d.favicon) fav.append(Object.assign(document.createElement('img'), { src: d.favicon, alt: '' }));
@@ -218,15 +239,23 @@
         document.getElementById('padv').onclick = () => { localStorage.setItem('onyx-shields-advanced', advOpen() ? '0' : '1'); drawPanel(); };
         const scripts = document.getElementById('pscripts');
         if (scripts) scripts.onchange = () => onyxSend('scripts-toggle');
+        const fp = document.getElementById('pfp');
+        if (fp) fp.onchange = () => {
+          const list = loadPrefs().fpOff.filter((s) => s !== d.site);
+          if (!fp.checked) list.push(d.site);
+          // Sent at once (not via the toolbar), so the page reloads with the new setting.
+          onyxSend('prefs', JSON.stringify(setPref('fpOff', list)));
+          onyxSend('reload');
+        };
         const forgetBox = document.getElementById('pforget');
         if (forgetBox) forgetBox.onchange = () => {
           const list = loadPrefs().forget.filter((s) => s !== d.site);
           if (forgetBox.checked) list.push(d.site);
           setPref('forget', list); // the toolbar sees the change and sends the preferences
         };
-        document.getElementById('pclear').onclick = () => { closePanel(); onyxSend('menu-close'); onyxSend('site-clear'); };
-        const box = panel.querySelector('.blocked');
-        if (box) box.scrollTop = scroll;
+        const clear = document.getElementById('pclear');
+        if (clear) clear.onclick = () => { closePanel(); onyxSend('menu-close'); onyxSend('site-clear'); };
+        updateCount();
       }
       document.getElementById('psettings').onclick = () => { closePanel(); onyxSend('menu-close'); onyxSend('open', 'settings'); };
       onyxSend('menu-size', Math.ceil(panel.getBoundingClientRect().height));

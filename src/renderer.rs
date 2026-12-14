@@ -10,6 +10,7 @@ use std::sync::Mutex;
 const YOUTUBE_JS: &str = include_str!("youtube.js");
 const AUDIO_JS: &str = include_str!("audio.js");
 const LOGIN_JS: &str = include_str!("login.js");
+const FINGERPRINT_JS: &str = include_str!("fingerprint.js");
 /// Renderer -> browser: a command from one of Onyx's own pages (window.onyxNative(line)).
 pub const COMMAND_MESSAGE: &str = "onyx-command";
 /// Renderer -> browser: login.js saw a login ("submit", "done" or "focus", then strings).
@@ -27,18 +28,27 @@ pub fn to_dictionary(config: &Config) -> Option<DictionaryValue> {
     dict.set_bool(Some(&CefString::from("gpc")), config.gpc as i32);
     dict.set_bool(Some(&CefString::from("youtube")), config.youtube as i32);
     dict.set_string(Some(&CefString::from("off")), Some(&CefString::from(config.off.join(",").as_str())));
+    dict.set_bool(Some(&CefString::from("fingerprint")), config.fingerprint as i32);
+    dict.set_string(Some(&CefString::from("fpOff")), Some(&CefString::from(config.fp_off.join(",").as_str())));
+    dict.set_int(Some(&CefString::from("seed")), config.seed as i32);
     let version = shields::CONFIG_VERSION.load(std::sync::atomic::Ordering::Relaxed);
     dict.set_int(Some(&CefString::from("version")), version as i32);
     Some(dict)
 }
 
 fn from_dictionary(dict: &DictionaryValue) -> (Config, i32) {
-    let off = CefString::from(&dict.string(Some(&CefString::from("off")))).to_string();
+    let list = |key: &str| -> Vec<String> {
+        let text = CefString::from(&dict.string(Some(&CefString::from(key)))).to_string();
+        text.split(',').filter(|s| !s.is_empty()).map(String::from).collect()
+    };
     let config = Config {
-        off: off.split(',').filter(|s| !s.is_empty()).map(String::from).collect(),
+        off: list("off"),
         gpc: dict.bool(Some(&CefString::from("gpc"))) != 0,
         youtube: dict.bool(Some(&CefString::from("youtube"))) != 0,
         strip: false, // network side only
+        fingerprint: dict.bool(Some(&CefString::from("fingerprint"))) != 0,
+        fp_off: list("fpOff"),
+        seed: dict.int(Some(&CefString::from("seed"))) as u32,
     };
     (config, dict.int(Some(&CefString::from("version"))))
 }
@@ -53,17 +63,23 @@ fn set((config, version): (Config, i32)) {
 }
 
 /// Scripts for a page that is about to run its own code.
-pub fn page_start_script(url: &str, config: &Config) -> Option<String> {
+/// `inherited`: an about:blank or srcdoc frame, which runs as the page that made it (`url`). It
+/// gets the same fingerprinting protection, or a page could read clean values through it.
+pub fn page_start_script(url: &str, config: &Config, inherited: bool) -> Option<String> {
     let host = shields::host_of(url)?;
     if config.off.contains(&shields::registrable_domain(&host)) {
         return None;
     }
     let mut code = String::new();
+    if config.farbles(&host) {
+        // In a block, so ONYX_SEED never becomes one of the page's globals.
+        code.push_str(&format!("{{ const ONYX_SEED = {};\n{FINGERPRINT_JS}\n}}\n", config.seed_for(&host)));
+    }
     if config.gpc {
         code.push_str(GPC_JS);
     }
     // Embedded players (other sites' iframes) included.
-    if config.youtube && ["youtube.com", "youtube-nocookie.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}"))) {
+    if !inherited && config.youtube && ["youtube.com", "youtube-nocookie.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}"))) {
         code.push_str(YOUTUBE_JS);
     }
     (!code.is_empty()).then_some(code)
@@ -188,7 +204,7 @@ wrap_render_process_handler! {
             }
         }
 
-        fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             let url = CefString::from(&frame.url()).to_string();
             if frame.is_main() != 0 && url.starts_with("file://") {
@@ -199,7 +215,15 @@ wrap_render_process_handler! {
                 add_login_report(context, &url);
             }
             let config = CONFIG.lock().ok().and_then(|c| c.as_ref().map(|(c, _)| c.clone())).unwrap_or_else(shields::config);
-            let Some(code) = page_start_script(&url, &config) else { return };
+            // about:blank and srcdoc frames run as the page that made them.
+            let inherited = !is_web(&url) && (url.is_empty() || url.starts_with("about:"));
+            let page_url = if inherited {
+                let parent = frame.parent().or_else(|| browser.as_ref().and_then(|b| b.main_frame()));
+                parent.map(|p| CefString::from(&p.url()).to_string()).unwrap_or_default()
+            } else {
+                url.clone()
+            };
+            let Some(code) = page_start_script(&page_url, &config, inherited) else { return };
             let (mut result, mut error) = (None, None);
             context.eval(Some(&CefString::from(code.as_str())), Some(&CefString::from(url.as_str())), 0, Some(&mut result), Some(&mut error));
         }
@@ -235,15 +259,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fingerprinting_protection_per_site() {
+        let on = Config { off: vec![], gpc: false, strip: true, youtube: false, fingerprint: true, fp_off: vec![], seed: 7 };
+        let page = page_start_script("https://www.example.com/", &on, false).unwrap();
+        assert!(page.starts_with("{ const ONYX_SEED = ") && page.contains("farblePixels"));
+        // The same site (any subdomain) shares a seed; other sites and other sessions don't.
+        assert_eq!(on.seed_for("www.example.com"), on.seed_for("shop.example.com"));
+        assert_ne!(on.seed_for("example.com"), on.seed_for("example.org"));
+        assert_ne!(on.seed_for("example.com"), Config { seed: 8, ..on.clone() }.seed_for("example.com"));
+        // about:blank frames get it too, but not YouTube's ad script.
+        assert!(page_start_script("https://www.youtube.com/", &Config { youtube: true, ..on.clone() }, true).unwrap().contains("farblePixels"));
+        assert!(!page_start_script("https://www.youtube.com/", &Config { youtube: true, ..on.clone() }, true).unwrap().contains("adPlacements"));
+        assert!(page_start_script("https://example.com/", &Config { fp_off: vec!["example.com".into()], ..on.clone() }, false).is_none());
+        assert!(page_start_script("https://example.com/", &Config { fingerprint: false, ..on.clone() }, false).is_none());
+    }
+
+    #[test]
     fn page_scripts_follow_settings() {
-        let on = Config { off: vec![], gpc: true, strip: true, youtube: true };
-        let yt = page_start_script("https://www.youtube.com/watch?v=x", &on).unwrap();
+        let on = Config { off: vec![], gpc: true, strip: true, youtube: true, fingerprint: true, fp_off: vec![], seed: 7 };
+        let yt = page_start_script("https://www.youtube.com/watch?v=x", &on, false).unwrap();
         assert!(yt.contains("globalPrivacyControl") && yt.contains("adPlacements"));
-        assert!(page_start_script("https://www.youtube-nocookie.com/embed/x", &on).unwrap().contains("adPlacements"));
-        assert!(!page_start_script("https://example.com/", &on).unwrap().contains("adPlacements"));
-        assert!(!page_start_script("https://notyoutube.com/", &on).unwrap().contains("adPlacements"));
+        assert!(page_start_script("https://www.youtube-nocookie.com/embed/x", &on, false).unwrap().contains("adPlacements"));
+        assert!(!page_start_script("https://example.com/", &on, false).unwrap().contains("adPlacements"));
+        assert!(!page_start_script("https://notyoutube.com/", &on, false).unwrap().contains("adPlacements"));
         let off = Config { off: vec!["youtube.com".into()], ..on.clone() };
-        assert!(page_start_script("https://m.youtube.com/", &off).is_none());
-        assert!(page_start_script("file:///C:/onyx/ui/newtab.html", &on).is_none());
+        assert!(page_start_script("https://m.youtube.com/", &off, false).is_none());
+        assert!(page_start_script("file:///C:/onyx/ui/newtab.html", &on, false).is_none());
     }
 }

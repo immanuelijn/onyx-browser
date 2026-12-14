@@ -142,7 +142,7 @@ pub fn show(kind: &str, point: Point, about: &str, active_tab: u32) {
         cancel_context();
         COMMANDS.with(|c| c.borrow_mut().clear());
         let bounds = Rect { x: point.x, y: point.y, width: 344, height: 260 };
-        return browser::show_menu(kind, &json!({ "panel": "shields" }), bounds, true);
+        return browser::show_menu(kind, &json!({ "panel": "shields", "data": browser::shields_panel_data() }), bounds, true);
     }
     let tab = about.parse::<u32>().unwrap_or(active_tab);
     let (items, align_right) = match kind {

@@ -28,6 +28,8 @@ You'll get an answer within a week. Fixes ship in the next release, and the CHAN
 
 ## Known limits
 
+- **Fingerprinting protection** runs in pages and their frames, not in web workers, and doesn't change fonts, screen size or time zone.
+
 - **Showing a saved password doesn't ask for your computer password.** Anyone using your unlocked computer can open Settings → Passwords and click Show, as in most browsers without a primary password. Lock your computer when you step away.
 - **Onyx isn't code-signed**, so Windows SmartScreen and macOS Gatekeeper warn on first run.
 - **Mark of the Web:** it hasn't been checked yet whether Onyx's engine (CEF) adds Windows' "downloaded from the internet" mark to downloads. Without it, Windows may not warn when you open a downloaded program; the Save dialog for programs is Onyx's own warning.

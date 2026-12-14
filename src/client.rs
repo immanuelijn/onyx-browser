@@ -1099,7 +1099,7 @@ fn save_icon(browser: &Browser, icon_url: &str) {
         return;
     }
     let page = browser.main_frame().map(|f| owned(f.url())).unwrap_or_default();
-    let Some(site) = store::site_of(&page).filter(|s| !store::has_icon(s)) else { return };
+    let Some(site) = store::site_of(&page).filter(|s| !store::has_real_icon(s)) else { return };
     if let Some(host) = browser.host() {
         host.download_image(Some(&CefString::from(icon_url)), 1, 64, 0, Some(&mut IconDownload::new(site, None)));
     }
@@ -1112,17 +1112,18 @@ pub fn fetch_icons(page: &Browser, sites: &str) {
     thread_local! {
         static TRIED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     }
-    if browser::is_private(page) {
-        return;
-    }
+    let Some(host) = page.host().filter(|_| !browser::is_private(page)) else { return };
     let missing: Vec<String> = sites
         .split(',')
-        .filter(|s| icon_site(s) && !store::has_icon(s))
+        // Not sites marked "Forget me": the request could leave a cookie behind.
+        .filter(|s| icon_site(s) && !store::has_icon(s) && !browser::forgets(s))
         .filter(|s| TRIED.with(|t| t.borrow_mut().insert(s.to_string())))
         .take(60)
         .map(String::from)
         .collect();
-    let Some(host) = page.host().filter(|_| !missing.is_empty()) else { return };
+    if missing.is_empty() {
+        return;
+    }
     let batch = IconBatch { left: Arc::new(AtomicUsize::new(missing.len())), page: page.clone(), sites: sites.to_string() };
     for site in missing {
         let url = CefString::from(format!("https://{site}/favicon.ico").as_str());
@@ -1151,11 +1152,18 @@ wrap_download_image_callback! {
     impl DownloadImageCallback {
         fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: ::std::os::raw::c_int, image: Option<&mut Image>) {
             let (mut width, mut height) = (0, 0);
+            let mut saved = false;
             if let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut width), Some(&mut height))) {
                 let mut bytes = vec![0u8; png.size()];
                 if png.size() > 0 && png.size() < 200_000 && png.data(Some(&mut bytes), 0) == bytes.len() {
                     store::set_icon(&self.site, &bytes);
+                    saved = true;
                 }
+            }
+            // A bookmarked site without /favicon.ico: remember that, so it isn't asked every start
+            // (it gets its real icon once it's visited).
+            if !saved && self.batch.is_some() {
+                store::set_no_icon(&self.site);
             }
             if let Some(batch) = &self.batch {
                 if batch.left.fetch_sub(1, Ordering::SeqCst) == 1 {

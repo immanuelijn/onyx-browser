@@ -22,13 +22,33 @@ pub fn destination() -> PathBuf {
         let base = if writable { apps } else { home().join("Applications") };
         base.join("Onyx.app")
     } else {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData/Local"));
-        local.join("Programs").join("Onyx")
+        local_app_data().join("Programs").join("Onyx")
     }
 }
 
+/// The home folder, only if it's a full path (an empty or relative one would make setup work in
+/// whatever folder it was started from).
 fn home() -> PathBuf {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default()
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_default()
+}
+
+/// %LOCALAPPDATA%, or the usual place under the home folder; empty if neither is a full path.
+fn local_app_data() -> PathBuf {
+    let home = home();
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| (!home.as_os_str().is_empty()).then(|| home.join("AppData").join("Local")))
+        .unwrap_or_default()
+}
+
+/// Refuses to work on a folder that isn't a full path below the user's own folders.
+fn check_folder(dir: &Path) -> Result<(), String> {
+    if dir.is_absolute() && dir.components().count() >= 3 {
+        Ok(())
+    } else {
+        Err(format!("Setup couldn't find your user folders (got \"{}\"). Sign out and in again, then run setup again.", dir.display()))
+    }
 }
 
 /// The path shown on the first screen, with the home folder shortened to ~.
@@ -100,14 +120,15 @@ fn plist_string(plist: &str, key: &str) -> Option<String> {
 /// Logins, settings, history, bookmarks and the cache: what a clean reinstall erases.
 fn data_dir() -> PathBuf {
     if cfg!(target_os = "macos") {
-        home().join("Library/Application Support/Onyx")
+        home().join("Library").join("Application Support").join("Onyx")
     } else {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData/Local")).join("Onyx")
+        local_app_data().join("Onyx")
     }
 }
 
 fn erase_data() -> Result<(), String> {
     let dir = data_dir();
+    check_folder(&dir)?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| format!("Couldn't erase Onyx's data in {}: {e}", dir.display()))?;
     }
@@ -126,6 +147,7 @@ fn erase_data() -> Result<(), String> {
 /// the user's data first (a clean reinstall).
 pub fn install(report: &dyn Fn(f64, &str), erase: bool) -> Result<(), String> {
     let dest = destination();
+    check_folder(&dest)?;
     report(0.0, "Removing the previous version");
     if erase {
         erase_data()?;
@@ -220,7 +242,7 @@ fn finish(dest: &Path) -> Result<(), String> {
         link.set_name(Some("Onyx private browser".into()));
         link.create_lnk(dir.join("Onyx.lnk")).map_err(|e| fail(&e))?;
     }
-    if let Some(old) = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs\\TP")) {
+    if let Some(old) = Some(local_app_data().join("Programs").join("TP")).filter(|p| p.is_absolute()) {
         for entry in fs::read_dir(&old).into_iter().flatten().flatten().filter(|e| e.file_name() != "profile") {
             let _ = if entry.path().is_dir() { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
         }
@@ -245,7 +267,7 @@ mod win {
 
     /// Process ids of Onyx (or the old TP) running from where setup installs; `kill` ends them.
     pub fn onyx_processes(kill: bool) -> Vec<u32> {
-        let folders: Vec<String> = [Some(super::destination()), std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs\\TP"))]
+        let folders: Vec<String> = [Some(super::destination()), Some(super::local_app_data().join("Programs").join("TP"))]
             .into_iter()
             .flatten()
             .map(|p| format!("{}\\", p.display()).to_lowercase())
@@ -319,6 +341,17 @@ pub fn open_onyx() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_relative_or_shallow_folders() {
+        assert!(check_folder(Path::new("Onyx")).is_err());
+        assert!(check_folder(Path::new("Programs/Onyx")).is_err());
+        #[cfg(unix)]
+        {
+            assert!(check_folder(Path::new("/Onyx")).is_err());
+            assert!(check_folder(Path::new("/home/a/Onyx")).is_ok());
+        }
+    }
 
     #[test]
     fn reads_the_version_from_info_plist() {

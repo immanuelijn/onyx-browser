@@ -163,12 +163,28 @@ fn with_icons<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
     ICONS.with(|i| f(i.borrow_mut().get_or_insert_with(|| load("icons.json").unwrap_or_default())))
 }
 
+/// Has an icon, or is known to have none (an empty entry). save_icon only fetches a real one
+/// for sites without any entry, or with an empty one.
 pub fn has_icon(site: &str) -> bool {
     with_icons(|i| i.contains_key(site))
 }
 
+pub fn has_real_icon(site: &str) -> bool {
+    with_icons(|i| i.get(site).is_some_and(|d| !d.is_empty()))
+}
+
+/// The site has no /favicon.ico: remembered as an empty icon (the pages show a letter).
+pub fn set_no_icon(site: &str) {
+    if !has_icon(site) {
+        set_icon_data(site, String::new());
+    }
+}
+
 pub fn set_icon(site: &str, png: &[u8]) {
-    let data = format!("data:image/png;base64,{}", base64(png));
+    set_icon_data(site, format!("data:image/png;base64,{}", base64(png)));
+}
+
+fn set_icon_data(site: &str, data: String) {
     with_icons(|i| {
         if i.len() >= MAX_ICONS && !i.contains_key(site) {
             // shortcut: drops an arbitrary icon when full; keep a last-used time if users notice.
