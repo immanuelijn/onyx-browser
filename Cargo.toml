@@ -3,6 +3,7 @@ name = "onyx"
 version = "1.0.2"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 
 # Windows: onyx.dll is loaded by CEF's sandboxed bootstrap (renamed Onyx.exe). Linux: plain binary.
 [lib]

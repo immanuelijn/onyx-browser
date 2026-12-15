@@ -226,23 +226,14 @@ Filter-list auto-updates (lists update with each release) · Chrome Web Store ex
 
 Onyx is built and tested on Linux, where its unit tests and scripted checks drive the real browser (tabs, Shields, migration, passwords). Windows builds are cross-compiled from Linux and used day to day on Windows by the people who make Onyx. Use it, and [open an issue](https://github.com/immanuelijn/onyx-browser/issues) when something breaks: say what you did, what happened, and your Windows version.
 
+## Built with AI
+
+A large part of Onyx (most of its Rust code, the interface, the installers, the build scripts and these docs) was written by Claude, Anthropic's AI model, in Claude Code sessions. immanuelijn designed the browser, directed the work, tested it and decides what ships. Commits that Claude helped write carry a `Co-Authored-By: Claude` line, so the history shows which changes those are.
+
+AI-written code can contain mistakes like any other code. Onyx is open source so anyone can read and check it; please report security problems as [SECURITY.md](SECURITY.md) describes.
+
 ## License
 
-Onyx is **source-available, not open source**. You may download it, use it, read the code and change it for yourself. You may not redistribute it, modified or not, or publish your own builds without permission. See [LICENSE](LICENSE). Improvements are welcome as pull requests.
+Onyx is **open source** under the [GNU General Public License v3.0 or later](LICENSE). You may use, study, change and share it, including your own builds, as long as what you share stays under the GPL with its source code available. Improvements are welcome as pull requests.
 
-The bundled filter lists (EasyList, EasyPrivacy, uBlock Origin) are GPLv3 and keep their own licenses, as do CEF, Chromium and the Rust libraries Onyx uses.
-
-## Security
-
-Found a security problem? Please don't open a public issue. See [SECURITY.md](SECURITY.md).
-
-## Credits
-
-Filter lists: [EasyList and EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.0) and [uBlock Origin's filters](https://github.com/uBlockOrigin/uAssets) (GPLv3). Blocking engine: [adblock-rust](https://github.com/brave/adblock-rust) (MPL-2.0). Browser engine: [CEF](https://github.com/chromiumembedded/cef) (BSD) and Chromium.
-
-<br>
-
-<p align="center">
-  <img src=".github/assets/icon.png" width="96" alt="Onyx icon"><br>
-  <sub>Onyx · made for two</sub>
-</p>
+The bundled filter lists (EasyList, EasyPrivacy, uBlock Origin) are GPLv3 and Brave's adblock resources are MPL-2.0; they keep their own licenses, as do CEF and Chromium (BSD-style, listed in CREDITS.html next to Onyx.exe) and the Rust libraries Onyx uses (mostly MIT or Apache-2.0, listed in Cargo.lock).

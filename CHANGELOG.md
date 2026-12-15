@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Onyx is now open source, under the GNU GPL v3.0 or later (it was source-available).
+- The README says how Onyx was made: much of it was written by Claude, Anthropic's AI model, directed and tested by immanuelijn.
+
 ## 1.0.2
 
 **New**
