@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - **Update check.** Once a day Onyx asks GitHub whether there's a newer version and, if so, shows an **Update** button on the new tab page (on Windows it downloads the new setup, which keeps your data). Settings → About shows whether you're up to date, with Check now and a switch to turn the check off. It sends nothing but the request itself.
 - Onyx is now open source, under the GNU GPL v3.0 or later (it was source-available).
