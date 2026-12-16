@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.3.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.4.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.3-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.3, The Release"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.4-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.4, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
 
@@ -60,8 +60,8 @@
 
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
-1. Download **[Onyx-Setup-1.0.3.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.3.exe)** (192 MB) and run it.
-   SHA-256: `615fc8ac078edf50cd29ff6810122ef9ca789bcd109359d72793a9c8b4623452`
+1. Download **[Onyx-Setup-1.0.4.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.4.exe)** (192 MB) and run it.
+   SHA-256: `2d584196bc156d4d46efb628e2a02b2f82c15ea8226d5db7619e858d9cdfe5ba`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -75,8 +75,8 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac:
 
-- **Apple silicon** (M1 and newer): [Onyx-Setup-1.0.3-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.3-mac-arm64.zip)
-- **Intel:** [Onyx-Setup-1.0.3-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.3-mac-x86_64.zip)
+- **Apple silicon** (M1 and newer): [Onyx-Setup-1.0.4-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.4-mac-arm64.zip)
+- **Intel:** [Onyx-Setup-1.0.4-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.4-mac-x86_64.zip)
 
 (Not sure which? Apple menu → About This Mac: "Chip" means Apple silicon, "Processor" means Intel.)
 

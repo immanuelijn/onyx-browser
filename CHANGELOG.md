@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4
 
 - **Migrate from your Google account.** Settings → Migrate → From your Google account: choose the passwords file exported from Google Password Manager and Chrome's Bookmarks.html and BrowserHistory.json from Google Takeout, and Onyx adds your passwords (encrypted as it saves them), bookmarks and history.
 
