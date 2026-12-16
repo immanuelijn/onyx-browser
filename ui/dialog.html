@@ -177,7 +177,7 @@
           $('migrateTitle').textContent = `Couldn't migrate from ${chosen.name}`;
           $('migrateText').textContent = result.error;
           $('migrateText').className = 'error';
-          $('migrateButtons').replaceChildren(button('Cancel', false, () => onyxSend('dialog-close')), button('Try again', true, () => ask(chosen)));
+          $('migrateButtons').replaceChildren(button('Cancel', false, () => onyxSend('dialog-close')), button('Try again', true, () => (chosen.google ? onyxSend('google-import') : ask(chosen))));
           return;
         }
         // Bookmarks live in Onyx's pages' local storage: add the ones Onyx doesn't have yet.
@@ -187,9 +187,24 @@
         saveBookmarks(marks.concat(added));
         $('migrateTitle').textContent = `Welcome over from ${chosen.name}`;
         $('migrateText').className = 'done';
-        $('migrateText').textContent = `Moved ${added.length.toLocaleString()} bookmark${added.length === 1 ? '' : 's'} and ${result.history.toLocaleString()} history entr${result.history === 1 ? 'y' : 'ies'}.`;
+        const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+        const moved = [count(added.length, 'bookmark', 'bookmarks'), count(result.history, 'history entry', 'history entries')];
+        if (result.csv) moved.push(count(result.passwords, 'password', 'passwords'));
+        let text = `Moved ${moved.slice(0, -1).join(', ')} and ${moved[moved.length - 1]}.`;
+        if (result.failed) text += ` ${count(result.failed, 'password', 'passwords')} couldn't be encrypted and ${result.failed === 1 ? 'was' : 'were'} skipped.`;
+        if (result.unknown && result.unknown.length) text += ` Skipped ${result.unknown.join(', ')}: not one of Google's exports.`;
+        if (result.csv) text += ' Now delete the passwords file you downloaded: it isn\'t encrypted.';
+        $('migrateText').textContent = text;
         $('migrateButtons').replaceChildren(button('Done', true, () => onyxSend('dialog-close')));
         $('migrateButtons').lastChild.focus();
+      },
+      // Files from a Google account (browser.rs import_from_google).
+      imported(result) {
+        chosen = { name: 'your Google account', google: true };
+        $('appIcon').replaceChildren(appIcon({ name: 'Google' }));
+        $('others').replaceChildren();
+        show('migrate');
+        this.migrated(result);
       },
       savePassword({ site, username, update }) {
         $('pwTitle').textContent = update ? `Update your password for ${site}?` : `Save password for ${site}?`;

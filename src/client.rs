@@ -1194,17 +1194,25 @@ fn hide_generic_ads(browser: Option<&mut Browser>, report: &str) {
 // shortcut: reads the list through CEF's C API because cef 158.1's CefStringList clone/iter
 // copies the opaque handle and returns nothing for borrowed lists; drop once cef-rs fixes it.
 fn first_string(list: &mut CefStringList) -> Option<String> {
+    strings(list).into_iter().next()
+}
+
+pub fn strings(list: &mut CefStringList) -> Vec<String> {
     let raw: *mut sys::_cef_string_list_t = list.into();
-    if raw.is_null() || unsafe { sys::cef_string_list_size(raw) } == 0 {
-        return None;
+    if raw.is_null() {
+        return vec![];
     }
-    let mut value: sys::cef_string_t = unsafe { std::mem::zeroed() };
-    if unsafe { sys::cef_string_list_value(raw, 0, &mut value) } == 0 {
-        return None;
-    }
-    let text = CefString::from(&value as *const sys::cef_string_t).to_string();
-    unsafe { sys::cef_string_utf16_clear(&mut value) };
-    Some(text)
+    (0..unsafe { sys::cef_string_list_size(raw) })
+        .filter_map(|i| {
+            let mut value: sys::cef_string_t = unsafe { std::mem::zeroed() };
+            if unsafe { sys::cef_string_list_value(raw, i, &mut value) } == 0 {
+                return None;
+            }
+            let text = CefString::from(&value as *const sys::cef_string_t).to_string();
+            unsafe { sys::cef_string_utf16_clear(&mut value) };
+            Some(text)
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 pub mod app;
 mod browser;
 mod client;
+mod google;
 mod menus;
 mod migrate;
 mod passwords;

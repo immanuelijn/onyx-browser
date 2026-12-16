@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Migrate from your Google account.** Settings → Migrate → From your Google account: choose the passwords file exported from Google Password Manager and Chrome's Bookmarks.html and BrowserHistory.json from Google Takeout, and Onyx adds your passwords (encrypted as it saves them), bookmarks and history.
+
 ## 1.0.3
 
 - **Update check.** Once a day Onyx asks GitHub whether there's a newer version and, if so, shows an **Update** button on the new tab page (on Windows it downloads the new setup, which keeps your data). Settings → About shows whether you're up to date, with Check now and a switch to turn the check off. It sends nothing but the request itself.

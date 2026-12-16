@@ -2,7 +2,7 @@
 //! optional side panel and one page view per tab below; menus float above everything.
 //! All functions run on the UI thread.
 
-use crate::{app, client, menus, migrate, passwords, renderer, shields, store};
+use crate::{app, client, google, menus, migrate, passwords, renderer, shields, store};
 use cef::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -690,6 +690,57 @@ fn run_migration(id: String) {
             dialog_js(&format!("onyxDialog.migrated({reply})"));
         });
     });
+}
+
+/// Settings → Migrate → From your Google account: the user picks the files Google let them
+/// download (see google.rs); Onyx reads them and adds what's new.
+fn import_from_google() {
+    let Some(host) = active_browser().and_then(|b| b.host()) else { return };
+    let mut filters = CefStringList::new();
+    for filter in [".csv", ".html", ".json"] {
+        filters.append(filter);
+    }
+    let title = CefString::from("Choose the files you downloaded from Google");
+    host.run_file_dialog(FileDialogMode::OPEN_MULTIPLE, Some(&title), None, Some(&mut filters), Some(&mut GoogleFiles::new()));
+}
+
+wrap_run_file_dialog_callback! {
+    struct GoogleFiles;
+
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
+            let paths: Vec<std::path::PathBuf> = file_paths.map(client::strings).unwrap_or_default().into_iter().map(Into::into).collect();
+            if paths.is_empty() {
+                return; // cancelled
+            }
+            std::thread::spawn(move || {
+                let result = google::read(&paths);
+                client::ui_task(move || show_dialog(460, 340, &format!("onyxDialog.imported({})", google_reply(result))));
+            });
+        }
+    }
+}
+
+fn google_reply(result: Result<google::FromGoogle, String>) -> Value {
+    let read = match result {
+        Ok(read) => read,
+        Err(error) => return json!({ "error": error }),
+    };
+    if read.bookmarks.is_empty() && read.history.is_empty() && read.logins.is_empty() {
+        return json!({ "error": "None of these files is one of Google's exports. Choose the passwords CSV from Google Password Manager, or Bookmarks.html and BrowserHistory.json from Google Takeout's Chrome folder." });
+    }
+    let (mut passwords, mut failed) = (0, 0);
+    for (origin, username, password) in &read.logins {
+        match passwords::check(origin, username, password) {
+            passwords::Saved::Same => {}
+            _ if passwords::remember(origin, username, password).is_ok() => passwords += 1,
+            _ => failed += 1,
+        }
+    }
+    let history = read.history.len();
+    store::import_history(read.history);
+    let marks: Vec<Value> = read.bookmarks.iter().map(|b| json!({ "url": b.url, "title": b.title, "time": b.time })).collect();
+    json!({ "bookmarks": marks, "history": history, "passwords": passwords, "failed": failed, "csv": !read.logins.is_empty(), "unknown": read.unknown })
 }
 
 // ---------- Menus (drawn by menu.html, see menus.rs) ----------
@@ -1609,6 +1660,7 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "migrate-show" => offer_migration(true),
+        "google-import" => import_from_google(),
         "migrate-yes" => run_migration(arg.to_string()),
         "migrate-no" => {
             store::save("migrated.json", &true);

@@ -41,6 +41,7 @@ for (const [key, engine] of Object.entries(SEARCH_ENGINES)) {
   $('engines').append(row);
 }
 $('migrate').onclick = () => onyxSend('migrate-show');
+$('googleImport').onclick = () => onyxSend('google-import');
 for (const radio of document.querySelectorAll('input[name=startup]')) radio.onchange = () => setPref('startup', radio.value);
 for (const box of document.querySelectorAll('[data-pref]')) box.onchange = () => { setPref(box.dataset.pref, box.checked); render(); };
 

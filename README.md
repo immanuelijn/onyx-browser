@@ -126,6 +126,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Session restore** | Your tabs come back next time you open Onyx (switch to a blank new tab page in Settings). |
 | **Close all tabs?** | Closing a window with several tabs asks first, with "Don't ask me again". |
 | **Migrate from another browser** | On first start Onyx finds Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium or Firefox and offers to bring over all their bookmarks and history. No moves nothing. Run it again any time from Settings. Passwords, cookies and extensions are not moved. |
+| **Migrate from a Google account** | Settings → Migrate → From your Google account: pick the passwords file you exported from Google Password Manager and the Bookmarks.html and BrowserHistory.json from Google Takeout's Chrome folder, and Onyx brings in your passwords (encrypted as it saves them), bookmarks and history. Google doesn't let other browsers sign in to fetch them, so it works from these files. |
 | **Find in page** | Ctrl+F, with a match counter. F3 / Shift+F3 for next and previous. |
 | **Zoom** | Ctrl+= / Ctrl+- / Ctrl+0. A chip shows the zoom level and resets it. |
 | **Full screen** | F11 hides the toolbar. |
