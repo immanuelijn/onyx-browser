@@ -12,6 +12,7 @@ const PREF_DEFAULTS = {
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
   shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
   sidebar: true, bookmarksBar: true, simple: false, reduceMotion: false, savePasswords: true,
+  updates: true,
 };
 
 const SEARCH_ENGINES = {
@@ -48,6 +49,41 @@ function loadPrefs() {
     return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem('onyx-prefs') || '{}') };
   } catch {
     return { ...PREF_DEFAULTS };
+  }
+}
+
+// ---------- Update check ----------
+// Asks GitHub for the latest release at most once a day (GitHub sees your IP address, nothing
+// else is sent) and remembers the answer in localStorage so every page can show it.
+const RELEASES = 'https://github.com/immanuelijn/onyx-browser/releases/latest';
+
+function newerVersion(latest, current) {
+  const a = latest.split('.').map(Number), b = current.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
+
+// The latest release as { version, url, checked }, or null when the check is off or failed.
+async function latestRelease(force = false) {
+  if (!force && !loadPrefs().updates) return null;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('onyx-update') || 'null'); } catch { /* checked again below */ }
+  if (!force && saved && Date.now() - saved.checked < 864e5) return saved;
+  try {
+    const r = await fetch('https://api.github.com/repos/immanuelijn/onyx-browser/releases/latest', { credentials: 'omit', cache: 'no-store' });
+    if (!r.ok) return saved;
+    const release = await r.json();
+    const version = String(release.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return saved;
+    const windows = navigator.userAgent.includes('Windows');
+    const asset = windows && (release.assets || []).find((a) => a.name === `Onyx-Setup-${version}.exe`);
+    // Only send people to this repository's own downloads.
+    const url = asset && asset.browser_download_url.startsWith('https://github.com/immanuelijn/onyx-browser/') ? asset.browser_download_url : RELEASES;
+    const result = { version, url, checked: Date.now() };
+    localStorage.setItem('onyx-update', JSON.stringify(result));
+    return result;
+  } catch {
+    return saved;
   }
 }
 

@@ -97,6 +97,8 @@
   }
   .chips { position: fixed; right: 22px; top: 18px; display: flex; gap: 8px; z-index: 2; }
   .chip { height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 500; color: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: transform .15s var(--ease); }
+  .chip[hidden] { display: none; }
+  .chip.update { background: var(--accent); color: #fff; }
   .chip.round { width: 36px; padding: 0; justify-content: center; }
   .chip:active { transform: scale(.96); }
   .chip svg, .remove svg { width: 15px; height: 15px; }
@@ -178,6 +180,7 @@
 
   <div class="chips">
     <button class="chip glass round" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"/></svg></button>
+    <button class="chip update" id="update" hidden><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 7.5L8 10.7l3.2-3.2M3 13.5h10"/></svg><span id="updateText"></span></button>
     <button class="chip glass" id="customize"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7"/><circle cx="11" cy="4.5" r="1.6"/><circle cx="5" cy="11.5" r="1.6"/></svg>Customize</button>
   </div>
 

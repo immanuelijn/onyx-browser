@@ -170,8 +170,25 @@ function copyText(text) {
   area.remove();
 }
 
+// ---------- Updates ----------
+let current = null;
+async function showUpdate(force) {
+  const status = $('updateStatus');
+  if (!force && !loadPrefs().updates) { status.textContent = 'Automatic update checks are off.'; return; }
+  status.textContent = 'Checking for updates…';
+  const latest = await latestRelease(force);
+  status.replaceChildren();
+  if (!latest) { status.textContent = 'Onyx couldn\'t reach GitHub to check for updates.'; return; }
+  if (!newerVersion(latest.version, current)) { status.textContent = `Onyx is up to date (${current}).`; return; }
+  status.append(`Onyx ${latest.version} is available. `);
+  const link = el('button', 'btn primary', 'Download');
+  link.onclick = () => onyxSend('go-url', latest.url);
+  status.append(link);
+}
+$('checkUpdate').onclick = () => current && showUpdate(true);
+
 window.onyxReceive = (kind, data) => {
-  if (kind === 'about') $('version').textContent = `version ${data.version}`;
+  if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
   if (kind === 'password') {
     if (data.password == null) { alert('Onyx couldn\'t unlock this password.'); return; }
@@ -203,3 +220,4 @@ addEventListener('storage', render);
 render();
 onyxSend('data', 'about');
 onyxSend('data', 'passwords');
+document.querySelector('[data-pref="updates"]').addEventListener('change', () => current && showUpdate(false));

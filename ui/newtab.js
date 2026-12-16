@@ -232,10 +232,21 @@ function showStats(blocked) {
 }
 
 window.onyxReceive = (kind, data) => {
+  if (kind === 'about') showUpdate(data.version);
   if (kind === 'stats') showStats(data.blocked);
   if (kind === 'topsites') { topSites = data; renderShortcuts(); loadIcons(); }
   if (kind === 'icons') { icons = data; renderShortcuts(); }
 };
+// ---------- Update button: shown when GitHub has a newer Onyx ----------
+async function showUpdate(current) {
+  const latest = await latestRelease();
+  if (!latest || !newerVersion(latest.version, current)) return;
+  $('updateText').textContent = `Update to ${latest.version}`;
+  $('update').title = `Onyx ${latest.version} is out. Download it and run setup: it keeps your passwords, bookmarks and settings.`;
+  $('update').onclick = () => onyxSend('go-url', latest.url);
+  $('update').hidden = false;
+}
+
 $('hideSuggestions').onclick = () => { setPref('suggestions', false); render(); };
 
 // ---------- Everything that follows the preferences ----------
@@ -267,6 +278,7 @@ render();
 setInterval(tick, 1000);
 if (!PRIVATE) {
   onyxSend('data', 'stats');
+  if (!PRIVATE) onyxSend('data', 'about');
   setInterval(() => { if (!document.hidden) onyxSend('data', 'stats'); }, 5000);
 }
 

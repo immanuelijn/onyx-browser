@@ -108,6 +108,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Cookies** | Third-party cookies are blocked; first-party cookies are kept, so you stay logged in. |
 | **WebRTC** | Sites can't see your local network address. |
 | **Clear site data** | Deletes one site's cookies and the cache from the ⋯ menu or Settings. |
+| **Update check** | Once a day Onyx asks GitHub for the latest version and shows an **Update** button on the new tab page when there's a new one; Settings → About shows the status and has Check now. GitHub sees your IP address and nothing else. Turn it off in Settings → About. |
 | **Telemetry** | None. No accounts, sync or usage stats. Your profile lives in `%LOCALAPPDATA%\Onyx\profile`. |
 
 ### Tabs and browsing
