@@ -17,12 +17,12 @@
   body.photo #bg::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,var(--dim, .3)); }
   body.motion:not(.photo) #bg { background-size: 125% 125%; animation: drift 48s ease-in-out infinite alternate; }
 
-  main { position: relative; width: min(980px, calc(100vw - 48px)); margin: 0 auto; padding: max(40px, 11vh) 0 56px; display: grid; gap: 22px; justify-items: center; animation: rise .45s var(--ease) both; }
+  main { position: relative; width: min(1000px, calc(100vw - 48px)); margin: 0 auto; padding: max(28px, 7vh) 0 56px; display: grid; gap: 26px; justify-items: center; animation: rise .45s var(--ease) both; }
   form.searchbox { max-width: 640px; }
 
   .clock { text-align: center; text-shadow: 0 2px 30px rgba(0,0,0,.25); }
-  #greeting { font-size: 18px; font-weight: 500; opacity: .85; margin-bottom: 10px; }
-  #time { font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Inter Display", sans-serif; font-size: 58px; font-weight: 500; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+  #greeting { font-size: 17px; font-weight: 500; opacity: .8; margin-bottom: 8px; }
+  #time { font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Inter Display", sans-serif; font-size: 76px; font-weight: 600; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
   #date { font-size: 17px; font-weight: 500; margin-top: 8px; opacity: .78; }
   .light .clock { text-shadow: none; }
 
@@ -65,15 +65,15 @@
   .add:hover .tile { opacity: 1; }
   .suggest .tile { height: 78px; }
 
-  /* Shields stats: a quiet row under the clock, not a corner widget. */
-  .stats { display: flex; gap: 10px; margin-top: 2px; animation: rise .5s var(--ease) both; }
-  .stats .stat { display: flex; align-items: baseline; gap: 6px; padding: 7px 14px; border-radius: 999px;
-    background: rgba(255,255,255,.055); font-size: 13px; }
-  .light .stats .stat { background: rgba(0,0,0,.05); }
-  .stat b { font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .stat:nth-child(1) b { color: #ffb08a; } .stat:nth-child(2) b { color: #8fd6ff; } .stat:nth-child(3) b { color: var(--text); }
-  .light .stat:nth-child(1) b { color: #c75a24; } .light .stat:nth-child(2) b { color: #0a72c2; } .light .stat:nth-child(3) b { color: #1d1d1f; }
-  .stat span { font-size: 12px; opacity: .6; }
+  /* Shields stats, top left */
+  .stats { position: fixed; left: 22px; top: 18px; padding: 14px 18px 16px; border-radius: 20px; z-index: 2; animation: rise .45s var(--ease) both; }
+  .stats h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .65; display: flex; align-items: center; gap: 6px; }
+  .stats h3 svg { width: 13px; height: 13px; stroke: var(--low); }
+  .stats .row3 { display: flex; gap: 26px; }
+  .stat b { display: block; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .stat:nth-child(1) b { color: #ff9f6b; } .stat:nth-child(2) b { color: #64d2ff; } .stat:nth-child(3) b { color: #e5e5ea; }
+  .light .stat:nth-child(1) b { color: #d0531f; } .light .stat:nth-child(2) b { color: #0a72c2; } .light .stat:nth-child(3) b { color: #1d1d1f; }
+  .stat span { display: block; margin-top: 4px; font-size: 11.5px; opacity: .7; max-width: 92px; line-height: 1.25; }
 
   /* Simple mode: the classic page. Clock, search and small glass letter shortcuts, centered. */
   body.simple .stats, body.simple #openSettings, body.simple #greeting, body.simple #suggestions, body.simple .shield-note { display: none !important; }
@@ -169,6 +169,15 @@
 <body>
   <div id="bg"></div>
 
+  <section class="stats glass" id="stats" aria-label="Shields stats" title="Bandwidth and time are estimates: about 50 KB and 50 ms per blocked request">
+    <h3><svg viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/></svg>Shields stats</h3>
+    <div class="row3">
+      <div class="stat"><b id="statBlocked">0</b><span>Trackers &amp; ads blocked</span></div>
+      <div class="stat"><b id="statData">0 B</b><span>Bandwidth saved</span></div>
+      <div class="stat"><b id="statTime">0 s</b><span>Time saved</span></div>
+    </div>
+  </section>
+
   <div class="chips">
     <button class="chip glass round" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"/></svg></button>
     <button class="chip update" id="update" hidden><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 7.5L8 10.7l3.2-3.2M3 13.5h10"/></svg><span id="updateText"></span></button>
@@ -182,11 +191,6 @@
       <p>Shields still block ads and trackers. Downloads and bookmarks you make are kept. Your internet provider and the sites themselves can still see your visits.</p>
     </section>
     <div class="clock" id="clock"><div id="greeting"></div><div id="time"></div><div id="date"></div></div>
-    <section class="stats" id="stats" aria-label="Shields stats" title="Bandwidth and time are estimates: about 50 KB and 50 ms per blocked request">
-      <div class="stat"><b id="statBlocked">0</b><span>blocked</span></div>
-      <div class="stat"><b id="statData">0 B</b><span>saved</span></div>
-      <div class="stat"><b id="statTime">0 s</b><span>time back</span></div>
-    </section>
     <form class="searchbox" id="searchForm" role="search">
       <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
       <input class="search glass" id="search" type="search" autocomplete="off">

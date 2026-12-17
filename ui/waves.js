@@ -1,7 +1,6 @@
 // Layered-wave wallpapers, drawn as SVG (no image files, sharp at any size).
 // Each theme: background gradient, a glow, and five wave colors from back to front.
 const THEMES = {
-  cozy:     { name: 'Cozy',     bg: ['#120d0a', '#1c1512'], glow: '#6b4a34', waves: ['#241813', '#33231a', '#443022', '#5a4030', '#71543f'] },
   midnight: { name: 'Midnight', bg: ['#04050b', '#0a0c1c'], glow: '#283a8a', waves: ['#11163a', '#1b2254', '#262c74', '#3f3aa0', '#6550d2'] },
   graphite: { name: 'Graphite', bg: ['#000000', '#060607'], glow: '#3a3a44', waves: ['#0c0c0e', '#141417', '#1c1c21', '#26262d', '#34343d'] },
   ocean:    { name: 'Ocean',    bg: ['#030916', '#07122b'], glow: '#2f66c4', waves: ['#0c2552', '#13428a', '#1c68c0', '#3a92e4', '#79c4f6'] },
@@ -13,7 +12,7 @@ const THEMES = {
   blush:    { name: 'Blush',    bg: ['#fdf0e8', '#f7ded8'], glow: '#ffffff', waves: ['#f4d1c6', '#edc4ca', '#dca9d7', '#c493e6', '#a87ee9'], light: true },
   mist:     { name: 'Mist',     bg: ['#f3f5fa', '#e5e9f3'], glow: '#ffffff', waves: ['#dbe2f1', '#c9d4ed', '#b5c5e7', '#a1b4df', '#8ea4d6'], light: true },
 };
-const DEFAULT_THEME = 'cozy';
+const DEFAULT_THEME = 'graphite';
 
 // Small deterministic random generator, so a theme always draws the same waves.
 function seeded(seed) {
