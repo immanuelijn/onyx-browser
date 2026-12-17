@@ -11,7 +11,7 @@
     padding: 6px; background: #1e1e22; font-size: 13px; cursor: default;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.09);
   }
-  .item { display: flex; align-items: center; gap: 11px; height: 32px; padding: 0 10px 0 11px; border-radius: 7px; color: var(--text); }
+  .item { display: flex; align-items: center; gap: 11px; height: 32px; padding: 0 10px 0 11px; border-radius: 3px; color: var(--text); }
   .item .ico { flex: none; color: #c7c7cc; }
   .item .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item .key { flex: none; color: var(--muted); font-size: 12px; }
@@ -25,7 +25,7 @@
   .zoom .ico { color: #c7c7cc; margin-right: 7px; }
   .zoom .label { flex: 1; }
   .zoom output { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
-  .zoom button { width: 32px; height: 30px; border: 0; border-radius: 7px; background: rgba(255,255,255,.07); color: var(--text); display: grid; place-items: center; }
+  .zoom button { width: 32px; height: 30px; border: 0; border-radius: 3px; background: rgba(255,255,255,.07); color: var(--text); display: grid; place-items: center; }
   .zoom button:hover { background: rgba(255,255,255,.14); }
   .zoom button.fs { margin-left: 6px; }
   /* The Shields panel (menus.rs opens it 344px wide; it reports its height with "menu-size"). */
@@ -34,7 +34,7 @@
   body.panel #panel { display: block; }
   body.panel #list { display: none; }
   .ph { display: flex; align-items: center; gap: 13px; padding: 18px 18px 14px; }
-  .ph .fav { width: 34px; height: 34px; border-radius: 10px; background: #2a2a30; display: grid; place-items: center; flex: none; overflow: hidden; }
+  .ph .fav { width: 34px; height: 34px; border-radius: 4px; background: #2a2a30; display: grid; place-items: center; flex: none; overflow: hidden; }
   .ph .fav img { width: 22px; height: 22px; }
   .ph .fav .letter { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px; }
   .ph .who { flex: 1; min-width: 0; }
@@ -49,13 +49,13 @@
   .big { width: 54px; height: 32px; }
   .big::after { width: 28px; height: 28px; }
   .big:checked::after { transform: translateX(22px); }
-  .count { margin: 0 12px; padding: 0 14px; height: 52px; border-radius: 14px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); border: 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  .count { margin: 0 12px; padding: 0 14px; height: 52px; border-radius: 6px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); border: 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
   .count:hover { background: rgba(255,255,255,.08); }
   .count b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .count .grow { flex: 1; text-align: left; }
   .count .ico:last-child, .adv .ico:last-child { color: var(--muted); transition: transform .2s var(--ease); }
   .count.open .ico:last-child, .adv.open .ico:last-child { transform: rotate(90deg); }
-  .blocked { margin: 6px 12px 0; max-height: 150px; overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; border-radius: 12px; background: rgba(255,255,255,.03); }
+  .blocked { margin: 6px 12px 0; max-height: 150px; overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; border-radius: 5px; background: rgba(255,255,255,.03); }
   .blocked div { display: flex; gap: 8px; padding: 6px 12px; font-size: 12px; color: #c7c7cc; }
   .blocked div span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .blocked div span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -73,7 +73,7 @@
   .note { background: rgba(0,0,0,.25); color: var(--muted); text-align: center; font-size: 12px; line-height: 1.5; padding: 10px 18px 12px; }
   .off .count, .off .blocked { opacity: .5; }
   /* Address-bar suggestions (onyxMenu.suggest). Row height must match SUGGEST_ROW in browser.rs. */
-  .sug { display: flex; align-items: center; gap: 11px; height: 34px; padding: 0 12px; border-radius: 7px; color: var(--text); }
+  .sug { display: flex; align-items: center; gap: 11px; height: 34px; padding: 0 12px; border-radius: 3px; color: var(--text); }
   .sug .ico { flex: none; color: #c7c7cc; }
   .sug .text { flex: none; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sug .sub { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

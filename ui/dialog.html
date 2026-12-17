@@ -23,7 +23,7 @@
   .secondary:hover { background: rgba(255,255,255,.06); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .check { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: #d1d1d6; cursor: pointer; width: fit-content; }
-  .check input { appearance: none; width: 18px; height: 18px; margin: 0; border: 2px solid #8e8e93; border-radius: 3px; display: grid; place-items: center; cursor: pointer; }
+  .check input { appearance: none; width: 18px; height: 18px; margin: 0; border: 2px solid #8e8e93; border-radius: 2px; display: grid; place-items: center; cursor: pointer; }
   .check input:checked { background: #c2cdff; border-color: #c2cdff; }
   .check input:checked::after { content: ""; width: 9px; height: 5px; border: solid #10131f; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 
@@ -31,7 +31,7 @@
   #migrate, #update { align-items: center; text-align: center; padding-top: 30px; }
   #update h1 { font-size: 20px; margin-bottom: 8px; }
   #update p { max-width: 340px; font-size: 13px; color: #a1a1a6; line-height: 1.5; }
-  .glyph { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 18px;
+  .glyph { width: 60px; height: 60px; border-radius: 6px; display: grid; place-items: center; margin-bottom: 18px;
     background: var(--accent); color: #fff; animation: in .3s var(--ease) both; }
   .glyph svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .focus { position: relative; width: 104px; height: 104px; display: grid; place-items: center; margin-bottom: 18px; }
@@ -41,16 +41,16 @@
   .focus i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
   .focus i:nth-child(4) { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
   @keyframes bracket { from { opacity: 0; scale: 1.5; } }
-  .app { width: 68px; height: 68px; border-radius: 16px; object-fit: contain; display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #fff; animation: pop .5s .1s var(--ease) both; }
+  .app { width: 68px; height: 68px; border-radius: 6px; object-fit: contain; display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #fff; animation: pop .5s .1s var(--ease) both; }
   @keyframes pop { from { opacity: 0; scale: .6; } }
   #migrate h1 { font-size: 20px; margin-bottom: 8px; }
   #migrate p { max-width: 360px; font-size: 13px; color: #a1a1a6; }
   .others { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
   .others button { height: 30px; padding: 0 11px 0 7px; display: flex; align-items: center; gap: 7px; font-size: 12px; border: 1px solid rgba(255,255,255,.12); background: transparent; color: #d1d1d6; }
   .others button:hover { background: rgba(255,255,255,.06); }
-  .others img, .others span.tile { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; display: grid; place-items: center; color: #fff; }
+  .others img, .others span.tile { width: 18px; height: 18px; border-radius: 2px; font-size: 10px; display: grid; place-items: center; color: #fff; }
   #migrate .row { justify-content: center; width: 100%; }
-  .pwuser { display: flex; align-items: center; gap: 10px; margin: 16px 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.06); color: #f2f2f7; }
+  .pwuser { display: flex; align-items: center; gap: 10px; margin: 16px 0 18px; padding: 10px 12px; border-radius: 4px; background: rgba(255,255,255,.06); color: #f2f2f7; }
   .pwuser .ico { width: 15px; height: 15px; color: #c2cdff; flex: none; }
   .pwuser #pwUser { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pwuser .dots { color: #8e8e93; letter-spacing: 2px; }

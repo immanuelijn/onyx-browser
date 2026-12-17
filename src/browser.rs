@@ -440,6 +440,9 @@ pub fn build_window(window: &Window) {
     fill(&toolbar_panel, toolbar.as_ref());
     fill(&side_panel, None);
     fill(&content, None);
+    // Dark, so the brief gap while switching tabs (old view hidden before the new one shows) and the
+    // moment before a page first paints show dark rather than a white flash.
+    View::from(&content).set_background_color(0xFF0B0B0D);
     side_panel.set_visible(0);
     if let Some(body_layout) = body.set_to_box_layout(Some(&row(1))) {
         body.add_child_view(Some(&mut View::from(&side_panel)));
@@ -859,6 +862,8 @@ pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) 
         return;
     }
     menu.set_visible(1);
+    // A real menu takes keyboard focus for arrow-key navigation (suggest turns this back off).
+    View::from(&view).set_focusable(1);
     // The saved-logins menu leaves focus in the login field, so typing keeps working.
     if key != "logins" {
         view.request_focus();
@@ -875,7 +880,7 @@ fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) 
     if count == 0 {
         return hide_suggest();
     }
-    let (Some(window), Some(menu)) = with(|s| (s.window.clone(), s.menu.clone())) else { return };
+    let (Some(window), Some(menu), Some(view)) = with(|s| (s.window.clone(), s.menu.clone(), s.menu_view.clone())) else { return };
     let area = window.bounds();
     let width = width.clamp(240, (area.width - 8).max(240));
     let height = (count as i32 * SUGGEST_ROW + 12).min(area.height - 8);
@@ -883,6 +888,10 @@ fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) 
     let y = point.y.clamp(4, (area.height - height - 4).max(4));
     menu_js(&format!("onyxMenu.suggest({rows}, {sel})"));
     menu.set_bounds(Some(&Rect { x, y, width, height }));
+    // The dropdown must never take keyboard focus, or showing it blurs the address bar and typing
+    // stops. Non-focusable means set_visible can't steal focus; mouse clicks still land. show_menu
+    // turns focus back on for real menus. Rows use onmousedown, so clicking a suggestion still works.
+    View::from(&view).set_focusable(0);
     menu.set_visible(1);
     with(|s| s.menu_open = Some("suggest".to_string()));
 }
@@ -902,8 +911,12 @@ fn hide_suggest() {
     });
 }
 
-/// Focus went elsewhere: close the menu, unless it was opened again (and focused) since.
+/// Focus went elsewhere: close the menu, unless it was opened again (and focused) since. The
+/// suggestions dropdown keeps focus in the address bar on purpose, so this never closes it.
 pub fn menu_lost_focus() {
+    if with(|s| s.menu_open.as_deref() == Some("suggest")) {
+        return;
+    }
     if with(|s| s.menu_view.clone()).is_some_and(|v| v.has_focus() == 0) {
         hide_menu();
     }
@@ -1026,7 +1039,9 @@ pub fn open_tab(url: &str, private: bool, position: Option<usize>, focus: bool) 
     let view = browser_view_create(
         Some(&mut tab_client),
         Some(&CefString::from(url)),
-        Some(&BrowserSettings::default()),
+        // Dark background, not CEF's default white, so switching to or opening a tab doesn't flash
+        // white before the page paints.
+        Some(&BrowserSettings { background_color: 0xFF0B0B0D, ..Default::default() }),
         renderer_extra_info().as_mut(),
         context.as_mut(),
         Some(&mut client::OnyxBrowserViewDelegate::new(false, false)),
