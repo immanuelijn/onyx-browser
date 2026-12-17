@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.6.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.7.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.6-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.6, The Release"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.7-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.7, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
 
@@ -60,8 +60,8 @@
 
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
-1. Download **[Onyx-Setup-1.0.6.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.6.exe)** (192 MB) and run it.
-   SHA-256: `b11fc6f6705746b53e5033fc9869b67844813bd92e5f400a1a21c6a98143ee9d`
+1. Download **[Onyx-Setup-1.0.7.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.7.exe)** (192 MB) and run it.
+   SHA-256: `ce0a1d6ac407c68f0173c858a5c1c885e40e0a1a80320f8d88da5839eca6fe13`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -75,8 +75,8 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac:
 
-- **Apple silicon** (M1 and newer): [Onyx-Setup-1.0.6-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.6-mac-arm64.zip)
-- **Intel:** [Onyx-Setup-1.0.6-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.6-mac-x86_64.zip)
+- **Apple silicon** (M1 and newer): [Onyx-Setup-1.0.7-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.7-mac-arm64.zip)
+- **Intel:** [Onyx-Setup-1.0.7-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.7-mac-x86_64.zip)
 
 (Not sure which? Apple menu → About This Mac: "Chip" means Apple silicon, "Processor" means Intel.)
 
@@ -116,7 +116,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 |  |  |
 |---|---|
 | **Search engines** | DuckDuckGo (default), Brave Search, Startpage, Mojeek or Ecosia. Never Google. |
-| **Address bar** | Autocompletes sites you've visited. Shows "Not secure" on http pages. |
+| **Address bar** | Suggestions as you type: your search, live suggestions from your engine (fetched with no cookies; switch off in Settings), and matching bookmarks and visited sites. Autocompletes sites you've visited. Shows "Not secure" on http pages. |
 | **Tabs** | Drag to reorder, pin, mute, duplicate, close others or close to the right (right-click a tab). |
 | **Sound indicator** | Tabs playing audio show a speaker; click it to mute. Works for video, audio and Web Audio. |
 | **Sidebar** | Home, bookmarks, history, downloads, your own pinned sites, private tab and settings. Bookmarks, history and downloads open in a side panel next to the page. |
@@ -125,7 +125,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Reopen closed tab** | Ctrl+Shift+T brings back the last closed tab. |
 | **Session restore** | Your tabs come back next time you open Onyx (switch to a blank new tab page in Settings). |
 | **Close all tabs?** | Closing a window with several tabs asks first, with "Don't ask me again". |
-| **Migrate from another browser** | On first start Onyx finds Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium or Firefox and offers to bring over all their bookmarks and history. No moves nothing. Run it again any time from Settings. Passwords, cookies and extensions are not moved. |
+| **Migrate from another browser** | On first start Onyx finds Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium or Firefox and offers to bring over their bookmarks, history and saved passwords. Run it again any time from Settings. Passwords from the Chromium browsers are decrypted on your own computer (DPAPI on Windows, your Keychain on macOS) and re-encrypted by Onyx; Chrome's newest app-bound passwords and Firefox passwords stay put, and cookies and extensions aren't moved. |
 | **Migrate from a Google account** | Settings → Migrate → From your Google account: pick the passwords file you exported from Google Password Manager and your Google Takeout download — the **.zip** itself (Onyx reads Bookmarks.html and BrowserHistory.json out of it), or those files unzipped. Onyx brings in your passwords (encrypted as it saves them), bookmarks and history. Google doesn't let other browsers sign in to fetch them, so it works from these files. Cookies and live login sessions can't come over: browsers encrypt those to themselves. |
 | **Find in page** | Ctrl+F, with a match counter. F3 / Shift+F3 for next and previous. |
 | **Zoom** | Ctrl+= / Ctrl+- / Ctrl+0. A chip shows the zoom level and resets it. |
@@ -179,7 +179,7 @@ src/
   browser.rs    window layout, tabs, session, commands from Onyx's pages
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
   menus.rs      main, tab, Shields, bookmark, saved-login and right-click menus
-  migrate.rs    bookmarks and history from other browsers
+  migrate.rs    bookmarks, history and passwords from other browsers
   passwords.rs  saved passwords (DPAPI on Windows, Keychain on macOS)
   login.js      notices logins and login fields, for the password manager
   scriptlets.js Onyx's own scriptlets for uBlock Origin's anti-adblock rules
@@ -222,7 +222,7 @@ To refresh the filter lists before a release, run `python3 tools/update-lists.py
 
 ## Not there yet
 
-Filter-list auto-updates (lists update with each release) · Chrome Web Store extensions · Sync between PCs · Importing passwords from other browsers · A tested Mac build
+Filter-list auto-updates (lists update with each release) · Chrome Web Store extensions · Sync between PCs · A tested Mac build
 
 ## Status and testing
 

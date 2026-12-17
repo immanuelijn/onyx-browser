@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7
+
+**New**
+- **Search suggestions in the address bar.** As you type, a dropdown shows the search or site you're about to open, live suggestions from your search engine, and matching bookmarks and sites you've visited. Arrow keys move through them, Enter opens, Esc closes. The engine suggestions are fetched privately (no cookies, nothing cached); turn them off in Settings → Search engine to keep only your own bookmarks and history.
+- **Migrating brings your saved passwords too.** Moving in from Chrome, Edge, Brave, Opera, Vivaldi or Chromium now also carries over its saved logins, not just bookmarks and history. They're decrypted on your computer with your own account (DPAPI on Windows, your Keychain on macOS) and re-encrypted by Onyx — nothing is sent anywhere, and the other browser isn't changed. Chrome's newest app-bound passwords stay locked to Chrome and can't be moved; the summary tells you how many. Cookies and live logins still can't come over.
+
 ## 1.0.6
 
 **New**
