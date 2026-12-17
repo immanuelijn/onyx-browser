@@ -24,7 +24,8 @@ cp -r "$CEF/locales" "$OUT/app/"
 # bootstrap.exe is CEF's sandboxed launcher: as Onyx.exe it loads onyx.dll and calls RunWinMain.
 cp "$CEF/bootstrap.exe" "$OUT/app/Onyx.exe"
 cp "$TARGET/onyx.dll" "$OUT/app/onyx.dll"
-cp ~/.cargo/registry/src/*/cef-158.1.0*/src/build_util/win/cef-app.exe.manifest "$OUT/app/Onyx.exe.manifest"
+# Onyx's own manifest (CEF's, plus per-monitor DPI awareness) so clicks aren't offset on scaled displays.
+cp win/Onyx.exe.manifest "$OUT/app/Onyx.exe.manifest"
 cp -r ui "$OUT/app/ui"
 cp setup/Install-Onyx.cmd setup/install.ps1 "$OUT/"
 (cd dist && zip -qr9 "Onyx-$VERSION.zip" "Onyx-$VERSION")

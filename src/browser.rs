@@ -1164,6 +1164,7 @@ pub fn render() {
         "shields": shields::enabled_for(&page_url),
         "site": shields::host_of(&page_url).map(|h| shields::registrable_domain(&h)).unwrap_or_default(),
         "search": search_name(&engine()),
+        "version": env!("CARGO_PKG_VERSION"),
     });
     if with(|s| s.menu_open.as_deref() == Some("menu")) {
         menu_js(&format!("onyxMenu.zoom({})", state["zoom"]));
@@ -1661,6 +1662,8 @@ pub fn command(line: &str, source: Option<Browser>) {
         }
         "migrate-show" => offer_migration(true),
         "google-import" => import_from_google(),
+        // The toolbar found a newer release (onyx.js latestRelease); arg is {version, url} JSON.
+        "update-prompt" => show_dialog(430, 300, &format!("onyxDialog.update({arg})")),
         "migrate-yes" => run_migration(arg.to_string()),
         "migrate-no" => {
             store::save("migrated.json", &true);

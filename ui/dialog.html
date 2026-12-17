@@ -28,7 +28,12 @@
   .check input:checked::after { content: ""; width: 9px; height: 5px; border: solid #10131f; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 
   /* Moving in from another browser. */
-  #migrate { align-items: center; text-align: center; padding-top: 30px; }
+  #migrate, #update { align-items: center; text-align: center; padding-top: 30px; }
+  #update h1 { font-size: 20px; margin-bottom: 8px; }
+  #update p { max-width: 340px; font-size: 13px; color: #a1a1a6; line-height: 1.5; }
+  .glyph { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 18px;
+    background: var(--accent); color: #fff; animation: in .3s var(--ease) both; }
+  .glyph svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .focus { position: relative; width: 104px; height: 104px; display: grid; place-items: center; margin-bottom: 18px; }
   .focus i { position: absolute; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.75); animation: bracket .6s var(--ease) both; }
   .focus i:nth-child(1) { left: 0; top: 0; border-width: 2px 0 0 2px; }
@@ -88,6 +93,13 @@
     <div class="row" id="migrateButtons"></div>
   </div>
 
+  <div class="card" id="update" role="dialog" aria-labelledby="updateTitle" aria-describedby="updateText">
+    <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v10M7.5 9.5L12 14l4.5-4.5M5 19h14"/></svg></div>
+    <h1 id="updateTitle"></h1>
+    <p id="updateText"></p>
+    <div class="row" id="updateButtons"></div>
+  </div>
+
   <script src="onyx.js"></script>
   <script src="icons.js"></script>
   <script>
@@ -97,6 +109,7 @@
     let browsers = [];
     let chosen = null;
 
+    const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     function show(id) {
       for (const card of document.querySelectorAll('.card')) card.classList.toggle('on', card.id === id);
       open = id;
@@ -158,6 +171,21 @@
         $('dontAsk').checked = false;
         show('closeAll');
         $('closeYes').focus();
+      },
+      // A newer Onyx is out (toolbar.js checkForUpdate). On Windows the download is the installer,
+      // which updates in place and keeps your data; elsewhere it opens the releases page.
+      update({ version, url }) {
+        const windows = navigator.userAgent.includes('Windows');
+        $('updateTitle').textContent = 'Update available';
+        $('updateText').innerHTML = windows
+          ? `Onyx <b>${esc(version)}</b> is ready. Download and run it to update — it keeps your passwords, bookmarks, history and settings, then reopens Onyx.`
+          : `Onyx <b>${esc(version)}</b> is out. Open the download to get the new version; installing it keeps your data.`;
+        $('updateButtons').replaceChildren(
+          button('Later', false, () => onyxSend('dialog-close')),
+          button(windows ? 'Download & update' : 'Get the update', true, () => { onyxSend('go-url', url); onyxSend('dialog-close'); }),
+        );
+        show('update');
+        $('updateButtons').lastChild.focus();
       },
       migrate(list) {
         browsers = list;

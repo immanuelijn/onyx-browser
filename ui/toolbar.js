@@ -54,6 +54,7 @@ window.onyx = {
     $('reload').title = loading ? 'Stop (Esc)' : 'Reload (F5)';
     $('max').innerHTML = state.maximized ? ICONS.restore : maxIcon;
     $('max').title = state.maximized ? 'Restore' : 'Maximize';
+    if (state.version) checkForUpdate(state.version);
 
     $('zoom').hidden = !state.zoom || state.zoom === 100;
     $('zoom').textContent = `${state.zoom}%`;
@@ -237,6 +238,20 @@ function startDrag(e, el, id) {
   };
   addEventListener('pointermove', move);
   addEventListener('pointerup', end);
+}
+
+// ---------- Update popup ----------
+// Once per run, when the daily check (onyx.js) finds a newer release, ask the browser to pop a
+// dialog. Shown once per version so it doesn't nag; the new tab page keeps its own Update button.
+let updateChecked = false;
+async function checkForUpdate(current) {
+  if (updateChecked) return;
+  updateChecked = true;
+  const latest = await latestRelease();
+  if (!latest || !newerVersion(latest.version, current)) return;
+  if (localStorage.getItem('onyx-update-prompted') === latest.version) return;
+  localStorage.setItem('onyx-update-prompted', latest.version);
+  send('update-prompt', JSON.stringify({ version: latest.version, url: latest.url }));
 }
 
 // ---------- Buttons ----------
