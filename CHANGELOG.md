@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.8
+
+**Fixed**
+- **Typing in the address bar no longer gets cut off.** The search-suggestions dropdown was pulling keyboard focus away from the address bar the moment it appeared, so typing stopped. It no longer takes focus, so you can keep typing while the suggestions update.
+- **No more white flash when switching or opening tabs.** New and switching tab views now paint on a dark background instead of flashing white before the page draws.
+
+**Changed**
+- **A flatter, sharper look.** Corners throughout are less rounded and the frosted-glass panels are now flatter, more solid surfaces — a cleaner, less glossy feel.
+
 ## 1.0.7
 
 **New**
