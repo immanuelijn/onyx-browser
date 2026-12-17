@@ -2,16 +2,19 @@
 //! offers no way for other browsers to sign in and fetch your Chrome data.
 //! - Google Password Manager: passwords.google.com → Settings → Export passwords (a CSV file).
 //! - Chrome bookmarks and history: takeout.google.com → Chrome (Bookmarks.html, BrowserHistory.json).
+//! Either the files themselves, or the Takeout .zip with them still inside.
 //! Files are only read. Runs on a background thread; nothing here touches CEF.
 
 use crate::passwords;
 use crate::store::Visit;
 use serde_json::Value;
+use std::io::Read;
 use std::path::PathBuf;
 
 /// The most history entries taken from one file (Onyx keeps 3,000 in all).
 const HISTORY_LIMIT: usize = 3000;
-/// Bigger files are not one of Google's exports.
+/// Bigger files are not one of Google's exports. Also caps a single entry unpacked from a zip,
+/// so a "zip bomb" can't blow up memory.
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 
 #[derive(Default)]
@@ -20,7 +23,7 @@ pub struct FromGoogle {
     pub history: Vec<Visit>,
     /// (origin, username, password)
     pub logins: Vec<(String, String, String)>,
-    /// Names of files that weren't one of Google's exports.
+    /// Names of files (or zip entries) that weren't one of Google's exports.
     pub unknown: Vec<String>,
 }
 
@@ -33,19 +36,57 @@ pub fn read(paths: &[PathBuf]) -> Result<FromGoogle, String> {
             continue;
         }
         let bytes = std::fs::read(path).map_err(|e| format!("Couldn't open {name}: {e}"))?;
-        let text = String::from_utf8_lossy(&bytes);
-        let text = text.trim_start_matches('\u{feff}');
-        if let Some(logins) = passwords_csv(text) {
-            out.logins.extend(logins);
-        } else if text.contains("NETSCAPE-Bookmark-file") {
-            out.bookmarks.extend(bookmarks_html(text));
-        } else if let Some(history) = serde_json::from_str::<Value>(text).ok().as_ref().and_then(takeout_history) {
-            out.history.extend(history);
-        } else {
+        if bytes.starts_with(b"PK\x03\x04") {
+            read_zip(&mut out, &name, &bytes);
+        } else if !ingest(&mut out, &bytes) {
             out.unknown.push(name);
         }
     }
     Ok(out)
+}
+
+/// Reads the known Google exports out of a Takeout zip, without unpacking it to disk.
+fn read_zip(out: &mut FromGoogle, zip_name: &str, bytes: &[u8]) {
+    let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
+        out.unknown.push(zip_name.into());
+        return;
+    };
+    let mut found = false;
+    for i in 0..zip.len() {
+        let Ok(entry) = zip.by_index(i) else { continue };
+        // Only files we might want, and never one big enough to be a bomb.
+        let entry_name = entry.enclosed_name().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        let wanted = entry_name.eq_ignore_ascii_case("Bookmarks.html")
+            || entry_name.eq_ignore_ascii_case("BrowserHistory.json")
+            || entry_name.to_ascii_lowercase().ends_with(".csv");
+        if !entry.is_file() || !wanted || entry.size() > MAX_FILE {
+            continue;
+        }
+        let mut buf = Vec::new();
+        if entry.take(MAX_FILE).read_to_end(&mut buf).is_ok() && ingest(out, &buf) {
+            found = true;
+        }
+    }
+    if !found {
+        out.unknown.push(zip_name.into());
+    }
+}
+
+/// Classifies one file's bytes (passwords CSV, Takeout bookmarks or history) and adds what it
+/// finds. Returns whether it was one of the three.
+fn ingest(out: &mut FromGoogle, bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    let text = text.trim_start_matches('\u{feff}');
+    if let Some(logins) = passwords_csv(text) {
+        out.logins.extend(logins);
+    } else if text.contains("NETSCAPE-Bookmark-file") {
+        out.bookmarks.extend(bookmarks_html(text));
+    } else if let Some(history) = serde_json::from_str::<Value>(text).ok().as_ref().and_then(takeout_history) {
+        out.history.extend(history);
+    } else {
+        return false;
+    }
+    true
 }
 
 /// Google Password Manager's export: "name,url,username,password,note". None if it isn't one.
@@ -170,5 +211,35 @@ mod tests {
         let history = takeout_history(&json).unwrap();
         assert_eq!(history.iter().map(|v| (v.url.as_str(), v.time)).collect::<Vec<_>>(), vec![("https://new.com/", 2000), ("https://old.com/", 1000)]);
         assert!(takeout_history(&serde_json::json!({"x": 1})).is_none());
+    }
+
+    #[test]
+    fn reads_the_files_out_of_a_takeout_zip() {
+        // A minimal zip holding a passwords CSV, a bookmarks file and a history file in a Chrome folder.
+        let mut buf = Vec::new();
+        {
+            use zip::write::SimpleFileOptions;
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let opt = SimpleFileOptions::default();
+            let mut put = |name: &str, body: &str| { zip.start_file(name, opt).unwrap(); std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap(); };
+            put("Takeout/Chrome/Passwords.csv", "url,username,password
+https://a.com/,me,pw
+");
+            put("Takeout/Chrome/Bookmarks.html", "<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DT><A HREF=\"https://b.com/\">B</A>");
+            put("Takeout/Chrome/BrowserHistory.json", r#"{"Browser History":[{"url":"https://c.com/","title":"C","time_usec":1000000}]}"#);
+            put("Takeout/archive_browser.html", "<html>index, not one of ours</html>");
+            zip.finish().unwrap();
+        }
+        let mut out = FromGoogle::default();
+        read_zip(&mut out, "takeout.zip", &buf);
+        assert_eq!(out.logins, vec![("https://a.com".into(), "me".into(), "pw".into())]);
+        assert_eq!(out.bookmarks.iter().map(|b| b.url.as_str()).collect::<Vec<_>>(), vec!["https://b.com/"]);
+        assert_eq!(out.history.iter().map(|b| b.url.as_str()).collect::<Vec<_>>(), vec!["https://c.com/"]);
+        assert!(out.unknown.is_empty(), "the index html isn't .csv/.html/.json we look for, so it's skipped silently");
+
+        let mut empty = FromGoogle::default();
+        read_zip(&mut empty, "other.zip", &buf[..10]);
+        assert_eq!(empty.unknown, vec!["other.zip"]);
     }
 }

@@ -697,7 +697,7 @@ fn run_migration(id: String) {
 fn import_from_google() {
     let Some(host) = active_browser().and_then(|b| b.host()) else { return };
     let mut filters = CefStringList::new();
-    for filter in [".csv", ".html", ".json"] {
+    for filter in [".zip", ".csv", ".html", ".json"] {
         filters.append(filter);
     }
     let title = CefString::from("Choose the files you downloaded from Google");
@@ -727,7 +727,7 @@ fn google_reply(result: Result<google::FromGoogle, String>) -> Value {
         Err(error) => return json!({ "error": error }),
     };
     if read.bookmarks.is_empty() && read.history.is_empty() && read.logins.is_empty() {
-        return json!({ "error": "None of these files is one of Google's exports. Choose the passwords CSV from Google Password Manager, or Bookmarks.html and BrowserHistory.json from Google Takeout's Chrome folder." });
+        return json!({ "error": "None of these files is one of Google's exports. Choose the passwords CSV from Google Password Manager, and the Google Takeout download (the .zip itself, or Bookmarks.html and BrowserHistory.json from its Chrome folder)." });
     }
     let (mut passwords, mut failed) = (0, 0);
     for (origin, username, password) in &read.logins {

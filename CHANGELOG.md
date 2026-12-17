@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+
+- **Google migration takes the Takeout .zip directly.** Instead of unzipping first, pick the Takeout download itself and Onyx reads your bookmarks and history out of it, alongside the passwords CSV. (Cookies and live logins still can't come over — browsers encrypt those to themselves.)
+
 ## 1.0.4
 
 - **Migrate from your Google account.** Settings → Migrate → From your Google account: choose the passwords file exported from Google Password Manager and Chrome's Bookmarks.html and BrowserHistory.json from Google Takeout, and Onyx adds your passwords (encrypted as it saves them), bookmarks and history.
