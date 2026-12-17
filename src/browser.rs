@@ -268,6 +268,79 @@ pub fn search_name(engine: &str) -> &'static str {
     }
 }
 
+/// The selected engine's own "search suggestions" endpoint, or None when it has none. Each query
+/// only ever goes to the engine the user already searches with, never a third party.
+fn suggest_url(engine: &str, query: &str) -> Option<String> {
+    let q = encode(query, "");
+    match engine {
+        "brave" => Some(format!("https://search.brave.com/api/suggest?q={q}")),
+        "ecosia" => Some(format!("https://ac.ecosia.org/autocomplete?q={q}&type=list")),
+        "startpage" | "mojeek" => None, // no public suggest endpoint; local suggestions only
+        _ => Some(format!("https://duckduckgo.com/ac/?q={q}&type=list")), // DuckDuckGo
+    }
+}
+
+/// Parses an OpenSearch-style suggestions reply: ["query",["s1","s2",...]], or [{"phrase":".."}],
+/// or {"suggestions":[{"term":".."}]}. Tolerant: anything unexpected yields nothing.
+fn parse_suggestions(bytes: &[u8]) -> Vec<String> {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else { return vec![] };
+    let strings = |arr: &[Value]| arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>();
+    if let Some(arr) = value.as_array() {
+        if let Some(list) = arr.get(1).and_then(Value::as_array) {
+            return strings(list); // ["query", ["s1", ...]]
+        }
+        return arr.iter().filter_map(|o| o.get("phrase").and_then(Value::as_str).map(str::to_owned)).collect();
+    }
+    value.get("suggestions").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|o| o.get("term").and_then(Value::as_str).map(str::to_owned)).collect())
+        .unwrap_or_default()
+}
+
+wrap_urlrequest_client! {
+    struct SuggestClient {
+        query: String,
+        body: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, _request: Option<&mut Urlrequest>, data: *const u8, len: usize) {
+            let mut body = self.body.borrow_mut();
+            if !data.is_null() && len > 0 && body.len() + len <= 64 * 1024 {
+                body.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+            }
+        }
+        fn on_request_complete(&self, _request: Option<&mut Urlrequest>) {
+            let suggestions = parse_suggestions(&self.body.borrow());
+            let list: Vec<&String> = suggestions.iter().take(8).collect();
+            // The toolbar drops these if the user has typed on since (JS compares `query`).
+            toolbar_js(&format!("onyx.suggestions({}, {})", json!(list), json!(self.query)));
+        }
+    }
+}
+
+/// Fetches live search suggestions for `query` from the current engine and hands them to the
+/// toolbar. No cookies are sent (UR_FLAG_ALLOW_STORED_CREDENTIALS is left off).
+fn fetch_suggestions(query: &str) {
+    let query = query.trim();
+    if query.is_empty() || query.len() > 200 {
+        return;
+    }
+    let Some(url) = suggest_url(&engine(), query) else { return };
+    let Some(request) = request_create() else { return };
+    request.set_url(Some(&CefString::from(url.as_str())));
+    request.set_method(Some(&CefString::from("GET")));
+    request.set_flags(1 | 4); // UR_FLAG_SKIP_CACHE | UR_FLAG_DISABLE_CACHE, no stored credentials
+    let mut client = SuggestClient::new(query.to_string(), std::rc::Rc::new(std::cell::RefCell::new(Vec::new())));
+    // Hold the handle until it completes: dropping our only reference can cancel the request. A new
+    // keystroke replaces (and so cancels) the previous in-flight one, which is what we want anyway.
+    let handle = urlrequest_create(Some(&mut request.clone()), Some(&mut client), None);
+    SUGGEST_REQUEST.with(|r| *r.borrow_mut() = handle);
+}
+
+thread_local! {
+    static SUGGEST_REQUEST: RefCell<Option<Urlrequest>> = const { RefCell::new(None) };
+}
+
 /// Turns address-bar input into a URL: an Onyx page, a web address, or a search.
 pub fn to_url(input: &str, engine: &str) -> String {
     let text = input.trim();
@@ -782,6 +855,42 @@ pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) 
         view.request_focus();
     }
     with(|s| s.menu_open = Some(key.to_string()));
+}
+
+/// Live address-bar suggestions in the menu overlay. Row height must match .sug in menu.html.
+const SUGGEST_ROW: i32 = 34;
+
+/// Draws suggestions under the address field (`point` = field bottom-left, window coords) without
+/// taking focus, so the user keeps typing. Called fresh on each keystroke; stays visible between.
+fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) {
+    if count == 0 {
+        return hide_suggest();
+    }
+    let (Some(window), Some(menu)) = with(|s| (s.window.clone(), s.menu.clone())) else { return };
+    let area = window.bounds();
+    let width = width.clamp(240, (area.width - 8).max(240));
+    let height = (count as i32 * SUGGEST_ROW + 12).min(area.height - 8);
+    let x = point.x.clamp(4, (area.width - width - 4).max(4));
+    let y = point.y.clamp(4, (area.height - height - 4).max(4));
+    menu_js(&format!("onyxMenu.suggest({rows}, {sel})"));
+    menu.set_bounds(Some(&Rect { x, y, width, height }));
+    menu.set_visible(1);
+    with(|s| s.menu_open = Some("suggest".to_string()));
+}
+
+/// Hides the suggestions overlay. Leaves focus where it is (the address bar keeps it).
+fn hide_suggest() {
+    if with(|s| s.menu_open.as_deref() != Some("suggest")) {
+        return;
+    }
+    if let Some(menu) = with(|s| s.menu.clone()) {
+        menu.set_visible(0);
+    }
+    menu_js("onyxMenu.hide()");
+    with(|s| {
+        s.menu_closed = Some(("suggest".to_string(), Instant::now()));
+        s.menu_open = None;
+    });
 }
 
 /// Focus went elsewhere: close the menu, unless it was opened again (and focused) since.
@@ -1660,6 +1769,21 @@ pub fn command(line: &str, source: Option<Browser>) {
                 window.close();
             }
         }
+        // Live address-bar suggestions: the toolbar sends the typed query, we fetch from the engine.
+        "suggest" => fetch_suggestions(arg),
+        // The toolbar renders the dropdown: {x,y,w} = field bottom-left + width (toolbar coords),
+        // rows = what to draw, sel = highlighted row. We place it under the field, keeping focus.
+        "suggest-show" => {
+            if let Ok(v) = serde_json::from_str::<Value>(arg) {
+                let i = |k: &str, d: i64| v[k].as_i64().unwrap_or(d) as i32;
+                let rows = &v["rows"];
+                let count = rows.as_array().map_or(0, Vec::len);
+                if let Some(point) = source.as_ref().and_then(|b| point_in_window(b, i("x", 0), i("y", 0))) {
+                    show_suggest(point, i("w", 320), rows, count, i("sel", -1));
+                }
+            }
+        }
+        "suggest-hide" => hide_suggest(),
         "migrate-show" => offer_migration(true),
         "google-import" => import_from_google(),
         // The toolbar found a newer release (onyx.js latestRelease); arg is {version, url} JSON.

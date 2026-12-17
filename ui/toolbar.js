@@ -274,18 +274,32 @@ addEventListener('pointerdown', () => send('menu-close'), true);
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
 // ---------- Address bar ----------
-address.onfocus = () => { editing = true; address.select(); send('hosts'); };
+address.onfocus = () => { editing = true; sugSel = -1; address.select(); send('hosts'); };
 address.onblur = () => {
   editing = false;
+  sugSel = -1;
+  setTimeout(() => { if (!editing) send('suggest-hide'); }, 150); // let a click on the dropdown land first
   const active = activeTab();
   if (active) address.value = active.url;
 };
 address.onkeydown = (e) => {
-  if (e.key === 'Enter' && address.value.trim()) {
-    send('go', address.value.trim());
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugRows.length) {
+    e.preventDefault();
+    sugSel = e.key === 'ArrowDown'
+      ? (sugSel + 1 >= sugRows.length ? -1 : sugSel + 1)
+      : (sugSel <= -1 ? sugRows.length - 1 : sugSel - 1);
+    address.value = sugSel < 0 ? sugTyped : sugRows[sugSel].value;
+    address.setSelectionRange(address.value.length, address.value.length);
+    sendSug();
+  } else if (e.key === 'Enter') {
+    const value = (sugSel >= 0 ? sugRows[sugSel].value : address.value).trim();
+    if (!value) return;
+    sugRows = []; send('suggest-hide');
+    send('go', value);
     address.blur();
   } else if (e.key === 'Escape') {
-    address.blur();
+    if (sugRows.length) { sugRows = []; sugSel = -1; send('suggest-hide'); }
+    else address.blur();
   }
 };
 /** Completes a typed site name inline ("yo" → "youtube.com", the added part selected). */
@@ -295,14 +309,75 @@ function completion(typed, list = hosts) {
   return list.find((h) => h.startsWith(lower) && h.length > lower.length) || null;
 }
 address.addEventListener('input', (e) => {
-  if (e.inputType && !e.inputType.startsWith('insert')) return; // never complete while deleting
-  const typed = address.value;
-  const host = completion(typed);
-  if (host && address.selectionStart === typed.length) {
-    address.value = typed + host.slice(typed.length);
-    address.setSelectionRange(typed.length, host.length);
+  const typed = address.value; // what the user actually typed, before any inline completion
+  if (!e.inputType || e.inputType.startsWith('insert')) {
+    const host = completion(typed);
+    if (host && address.selectionStart === typed.length) {
+      address.value = typed + host.slice(typed.length);
+      address.setSelectionRange(typed.length, host.length);
+    }
   }
+  sugSel = -1;
+  sugTyped = typed;
+  refreshSug();
 });
+
+// ---------- Address-bar suggestions (dropdown drawn by the menu overlay) ----------
+let sugRows = [], sugSel = -1, sugTyped = '', sugFetchTimer = 0;
+const sugEngine = { query: '', list: [] };
+const engineLabel = () => (SEARCH_ENGINES[state.search] || {}).name || 'DuckDuckGo';
+const looksUrl = (t) => /^https?:\/\//i.test(t) || (!/\s/.test(t) && /\.[^\s.]{2,}$/.test(t));
+
+/** Builds up to 8 dropdown rows for `typed`: the Enter action, live engine suggestions, then local
+ * bookmarks and most-visited sites. Each row's `value` is fed straight to the "go" command. */
+function buildRows(typed) {
+  if (!typed) return [];
+  const rows = [], seen = new Set();
+  const add = (r) => { const k = r.value.toLowerCase(); if (!seen.has(k)) { seen.add(k); rows.push(r); } };
+  if (looksUrl(typed)) add({ icon: 'globe', text: typed, sub: '', value: typed });
+  else add({ icon: 'search', text: typed, sub: engineLabel(), value: typed });
+  const low = typed.toLowerCase();
+  if (sugEngine.query === typed) {
+    for (const s of sugEngine.list) if (s && s.toLowerCase() !== low) add({ icon: 'search', text: s, sub: '', value: s });
+  }
+  for (const b of loadBookmarks()) {
+    if ((b.title && b.title.toLowerCase().includes(low)) || b.url.toLowerCase().includes(low)) {
+      add({ icon: 'star', text: b.title || siteName(b.url), sub: siteName(b.url), value: b.url });
+    }
+  }
+  for (const h of hosts) if (h.toLowerCase().includes(low)) add({ icon: 'history', text: h, sub: '', value: `https://${h}` });
+  return rows.slice(0, 8);
+}
+
+function sugRect() {
+  const r = address.closest('.field').getBoundingClientRect();
+  return { x: Math.round(r.left), y: Math.round(r.bottom + 4), w: Math.round(r.width) };
+}
+function sendSug() {
+  if (!sugRows.length) return send('suggest-hide');
+  send('suggest-show', JSON.stringify({ ...sugRect(), rows: sugRows, sel: sugSel }));
+}
+function refreshSug() {
+  const active = activeTab();
+  if (!editing || !sugTyped || (active && sugTyped === active.url)) { sugRows = []; return send('suggest-hide'); }
+  sugRows = buildRows(sugTyped);
+  if (sugSel >= sugRows.length) sugSel = -1;
+  sendSug();
+  if (loadPrefs().searchSuggest && !looksUrl(sugTyped)) {
+    clearTimeout(sugFetchTimer);
+    const q = sugTyped;
+    sugFetchTimer = setTimeout(() => { if (editing && sugTyped === q) send('suggest', q); }, 130);
+  }
+}
+// The browser's native fetch calls this with the engine's suggestions for `query`.
+onyx.suggestions = (list, query) => {
+  if (query !== sugTyped) return;
+  sugEngine.query = query;
+  sugEngine.list = Array.isArray(list) ? list.filter((s) => typeof s === 'string') : [];
+  sugRows = buildRows(sugTyped);
+  if (sugSel >= sugRows.length) sugSel = -1;
+  sendSug();
+};
 
 // ---------- Find on page ----------
 let findTimer = 0;
