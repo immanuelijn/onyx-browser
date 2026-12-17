@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+
+**New**
+- An **update popup**: when the daily check finds a newer Onyx, a dialog offers it (not only the new tab page's Update button). On Windows it downloads the installer, which updates in place and keeps your data.
+
+**Fixed**
+- **Clicks landed in the wrong place on Windows displays set above 100% scale** (125%, 150%). Onyx didn't declare high-DPI awareness, so Windows stretched the window and the tab close (×), new-tab (+) and other buttons missed where you clicked. Onyx is now per-monitor DPI aware.
+
 ## 1.0.5
 
 - **Google migration takes the Takeout .zip directly.** Instead of unzipping first, pick the Takeout download itself and Onyx reads your bookmarks and history out of it, alongside the passwords CSV. (Cookies and live logins still can't come over — browsers encrypt those to themselves.)
