@@ -754,9 +754,18 @@ fn run_migration(id: String) {
                     let visits = imported.history.len();
                     store::import_history(imported.history);
                     store::save("migrated.json", &true);
+                    // Save the decrypted logins into Onyx's own (re-encrypted) password store.
+                    let mut passwords = 0;
+                    for (origin, username, password) in &imported.logins {
+                        match passwords::check(origin, username, password) {
+                            passwords::Saved::Same => {}
+                            _ if passwords::remember(origin, username, password).is_ok() => passwords += 1,
+                            _ => {}
+                        }
+                    }
                     let marks: Vec<Value> =
                         imported.bookmarks.iter().map(|b| json!({ "url": b.url, "title": b.title, "time": b.time })).collect();
-                    json!({ "bookmarks": marks, "history": visits })
+                    json!({ "bookmarks": marks, "history": visits, "passwords": passwords, "locked": imported.locked })
                 }
                 Err(error) => json!({ "error": error }),
             };

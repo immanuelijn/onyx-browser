@@ -141,7 +141,7 @@
       $('appIcon').replaceChildren(appIcon(browser));
       $('migrateTitle').textContent = `Migrate from ${browser.name}?`;
       $('migrateText').className = '';
-      $('migrateText').textContent = `Brings over all your ${browser.name} bookmarks and history. Nothing in ${browser.name} is changed. Tip: closing ${browser.name} first makes sure Onyx gets everything.`;
+      $('migrateText').textContent = `Brings over all your ${browser.name} bookmarks, history and saved passwords. Passwords are decrypted on this computer and re-encrypted by Onyx; nothing in ${browser.name} is changed. Tip: closing ${browser.name} first makes sure Onyx gets everything.`;
       const others = browsers.filter((b) => b !== browser);
       $('others').replaceChildren(...others.map((b) => {
         const other = document.createElement('button');
@@ -217,9 +217,11 @@
         $('migrateText').className = 'done';
         const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
         const moved = [count(added.length, 'bookmark', 'bookmarks'), count(result.history, 'history entry', 'history entries')];
-        if (result.csv) moved.push(count(result.passwords, 'password', 'passwords'));
+        if (result.csv) moved.push(count(result.passwords, 'password', 'passwords')); // Google: a passwords file was chosen
+        else if (result.passwords) moved.push(count(result.passwords, 'password', 'passwords')); // migrate: only if any came over
         let text = `Moved ${moved.slice(0, -1).join(', ')} and ${moved[moved.length - 1]}.`;
         if (result.failed) text += ` ${count(result.failed, 'password', 'passwords')} couldn't be encrypted and ${result.failed === 1 ? 'was' : 'were'} skipped.`;
+        if (result.locked) text += ` ${count(result.locked, 'password is', 'passwords are')} locked to ${chosen.name} by its newer encryption and couldn't be moved.`;
         if (result.unknown && result.unknown.length) text += ` Skipped ${result.unknown.join(', ')}: not one of Google's exports.`;
         if (result.csv) text += ' Now delete the passwords file you downloaded: it isn\'t encrypted.';
         $('migrateText').textContent = text;

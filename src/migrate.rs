@@ -22,8 +22,10 @@ pub struct Source {
     pub id: &'static str,
     pub name: &'static str,
     kind: Kind,
-    /// The profile folder (Chromium: holds Bookmarks and History; Firefox: holds places.sqlite).
+    /// The profile folder (Chromium: holds Bookmarks, History and Login Data; Firefox: places.sqlite).
     profile: PathBuf,
+    /// The Chromium "User Data" folder, which holds Local State (the wrapped password key).
+    data: PathBuf,
     /// Where the browser's program may be, for its icon.
     apps: Vec<PathBuf>,
     last_used: SystemTime,
@@ -32,6 +34,10 @@ pub struct Source {
 pub struct Imported {
     pub bookmarks: Vec<Visit>,
     pub history: Vec<Visit>,
+    /// Saved logins, decrypted locally: (origin, username, password).
+    pub logins: Vec<(String, String, String)>,
+    /// Passwords that couldn't be decrypted here (e.g. Chrome's app-bound encryption on Windows).
+    pub locked: usize,
 }
 
 /// Where each browser keeps its data, as (id, name, kind, data folder, program locations).
@@ -125,7 +131,7 @@ pub fn detect() -> Vec<Source> {
             };
             let files: &[&str] = if kind == Kind::Firefox { &["places.sqlite"] } else { &["History", "Bookmarks"] };
             let last_used = files.iter().filter_map(|f| modified(&profile.join(f))).max()?;
-            Some(Source { id, name, kind, profile, apps, last_used })
+            Some(Source { id, name, kind, profile, data, apps, last_used })
         })
         .collect();
     found.sort_by(|a, b| b.last_used.cmp(&a.last_used));
@@ -146,12 +152,57 @@ pub fn import(id: &str) -> Result<Imported, String> {
             } else {
                 vec![]
             };
-            Ok(Imported { bookmarks, history })
+            let (logins, locked) = chromium_logins(&source);
+            Ok(Imported { bookmarks, history, logins, locked })
         }
+        // Firefox keeps passwords in logins.json, encrypted with an NSS key that may have a primary
+        // password: out of scope here, so bookmarks and history only.
         Kind::Firefox => with_copy(&source.profile.join("places.sqlite"), source.name, |db| {
-            Ok(Imported { bookmarks: query(db, FIREFOX_BOOKMARKS, micros_to_ms)?, history: query(db, FIREFOX_HISTORY, micros_to_ms)? })
+            Ok(Imported {
+                bookmarks: query(db, FIREFOX_BOOKMARKS, micros_to_ms)?,
+                history: query(db, FIREFOX_HISTORY, micros_to_ms)?,
+                logins: vec![],
+                locked: 0,
+            })
         }),
     }
+}
+
+const CHROMIUM_LOGINS: &str = "SELECT origin_url, username_value, password_value FROM logins \
+     WHERE blacklisted_by_user = 0 AND origin_url LIKE 'http%'";
+
+/// Reads and decrypts the saved logins from a Chromium browser's "Login Data". Returns the logins
+/// it could decrypt and how many it couldn't (Chrome's newer app-bound encryption on Windows locks
+/// passwords to the browser, so those can't be moved). All decryption happens locally.
+fn chromium_logins(source: &Source) -> (Vec<(String, String, String)>, usize) {
+    let db = source.profile.join("Login Data");
+    if !db.is_file() {
+        return (vec![], 0);
+    }
+    let key = crypt::key(&source.data.join("Local State"), source.id);
+    let rows = with_copy(&db, source.name, |db| {
+        let mut stmt = db.prepare(CHROMIUM_LOGINS).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?)))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect::<Vec<_>>();
+        Ok::<_, String>(rows)
+    });
+    let Ok(rows) = rows else { return (vec![], 0) };
+    let (mut out, mut locked) = (Vec::new(), 0);
+    for (url, user, blob) in rows {
+        let Some(origin) = crate::passwords::origin_of(&url) else { continue };
+        if blob.is_empty() {
+            continue;
+        }
+        match crypt::decrypt(&blob, key.as_deref()) {
+            Some(password) if !password.is_empty() => out.push((origin, user, password)),
+            Some(_) => {} // decrypted to an empty password: nothing to save
+            None => locked += 1,
+        }
+    }
+    (out, locked)
 }
 
 const CHROMIUM_HISTORY: &str = "SELECT u.url, u.title, v.visit_time FROM visits v JOIN urls u ON u.id = v.url \
@@ -264,6 +315,114 @@ fn platform_icons(apps: &[Option<&PathBuf>]) -> Vec<Option<String>> {
     apps.iter().map(|_| None).collect() // the page draws a letter tile
 }
 
+/// Decrypting a Chromium browser's saved passwords, locally. Chromium encrypts each with a
+/// per-profile AES key: AES-256-GCM on Windows (the key is DPAPI-wrapped in Local State), and
+/// AES-128-CBC on macOS/Linux (the key is PBKDF2-SHA1 of a Keychain/keyring secret).
+mod crypt {
+    use std::path::Path;
+
+    /// The AES key for this browser's saved passwords, or None if it can't be obtained here.
+    #[cfg(target_os = "windows")]
+    pub fn key(local_state: &Path, _id: &str) -> Option<Vec<u8>> {
+        use base64::{Engine as _, prelude::BASE64_STANDARD};
+        let state: serde_json::Value = serde_json::from_slice(&std::fs::read(local_state).ok()?).ok()?;
+        let wrapped = BASE64_STANDARD.decode(state["os_crypt"]["encrypted_key"].as_str()?).ok()?;
+        dpapi_unwrap(wrapped.strip_prefix(b"DPAPI")?)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn key(_local_state: &Path, id: &str) -> Option<Vec<u8>> {
+        // The browser's passphrase lives in the login Keychain under "<Name> Safe Storage".
+        let name = match id {
+            "chrome" => "Chrome",
+            "edge" => "Microsoft Edge",
+            "brave" => "Brave",
+            "opera" => "Opera",
+            "operagx" => "Opera GX",
+            "vivaldi" => "Vivaldi",
+            "chromium" => "Chromium",
+            _ => return None,
+        };
+        let pass = security_framework::passwords::get_generic_password(&format!("{name} Safe Storage"), name).ok()?;
+        Some(pbkdf2_key(&pass, 1003))
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    pub fn key(_local_state: &Path, _id: &str) -> Option<Vec<u8>> {
+        // Onyx ships only for Windows and macOS. On Linux (development) decrypt only the default
+        // "peanuts" key; passwords kept in a real keyring (v11) are left locked.
+        Some(pbkdf2_key(b"peanuts", 1))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn pbkdf2_key(passphrase: &[u8], iterations: u32) -> Vec<u8> {
+        let mut key = [0u8; 16];
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(passphrase, b"saltysalt", iterations, &mut key);
+        key.to_vec()
+    }
+
+    /// Decrypts one stored password blob. `key` is the per-profile AES key from `key()`.
+    pub fn decrypt(blob: &[u8], key: Option<&[u8]>) -> Option<String> {
+        match blob.get(..3) {
+            Some(b"v20") => None, // Windows app-bound encryption: tied to the browser, unreadable here
+            Some(b"v10") | Some(b"v11") => platform_decrypt(key?, &blob[3..]),
+            _ => legacy_decrypt(blob), // no version prefix: a legacy DPAPI blob (older Windows Chrome)
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn platform_decrypt(key: &[u8], rest: &[u8]) -> Option<String> {
+        // 12-byte nonce + ciphertext + 16-byte GCM tag, AES-256-GCM.
+        use aes_gcm::{Aes256Gcm, Nonce, aead::Aead, aead::KeyInit};
+        if rest.len() < 12 + 16 {
+            return None;
+        }
+        let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+        let (nonce, ciphertext) = rest.split_at(12);
+        String::from_utf8(cipher.decrypt(Nonce::from_slice(nonce), ciphertext).ok()?).ok()
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn platform_decrypt(key: &[u8], ciphertext: &[u8]) -> Option<String> {
+        // AES-128-CBC, IV = 16 spaces, PKCS7 padding.
+        use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+        let mut buf = ciphertext.to_vec();
+        let plain = cbc::Decryptor::<aes::Aes128>::new_from_slices(key, &[0x20; 16])
+            .ok()?
+            .decrypt_padded_mut::<Pkcs7>(&mut buf)
+            .ok()?;
+        String::from_utf8(plain.to_vec()).ok()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn legacy_decrypt(blob: &[u8]) -> Option<String> {
+        String::from_utf8(dpapi_unwrap(blob)?).ok()
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn legacy_decrypt(_blob: &[u8]) -> Option<String> {
+        None
+    }
+
+    #[cfg(target_os = "windows")]
+    fn dpapi_unwrap(data: &[u8]) -> Option<Vec<u8>> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData};
+        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        // SAFETY: input points at `data` for the call; Windows allocates output, freed below.
+        let ok = unsafe {
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        };
+        if ok == 0 {
+            return None;
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+        unsafe { LocalFree(output.pbData.cast()) };
+        Some(bytes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,5 +460,56 @@ mod tests {
         assert_eq!(visits.len(), 2);
         assert!(visits[0].time < visits[1].time && visits[0].url == "https://a.com/");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn version_prefixes() {
+        // App-bound and empty blobs never decrypt; the key is required for v10/v11.
+        assert_eq!(crypt::decrypt(b"v20abc", Some(&[0u8; 16])), None);
+        assert_eq!(crypt::decrypt(b"v10short", None), None);
+    }
+
+    // Decryption past the OS key store can only be exercised off Windows (the Linux "peanuts" key
+    // stands in for the Keychain/keyring). The Windows AES-256-GCM path is the same shape.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn reads_and_decrypts_chromium_logins() {
+        use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+        let mut aes_key = [0u8; 16];
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(b"peanuts", b"saltysalt", 1, &mut aes_key);
+        let encrypt = |password: &str| {
+            let mut buf = vec![0u8; password.len() + 16];
+            buf[..password.len()].copy_from_slice(password.as_bytes());
+            let ct = cbc::Encryptor::<aes::Aes128>::new_from_slices(&aes_key, &[0x20; 16])
+                .unwrap()
+                .encrypt_padded_mut::<Pkcs7>(&mut buf, password.len())
+                .unwrap();
+            [b"v10", ct].concat()
+        };
+
+        let dir = std::env::temp_dir().join(format!("onyx-login-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let db = Connection::open(dir.join("Login Data")).unwrap();
+            db.execute_batch(
+                "CREATE TABLE logins(origin_url TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER DEFAULT 0);",
+            )
+            .unwrap();
+            let add = |url: &str, user: &str, blob: Vec<u8>, blocked: i64| {
+                db.execute("INSERT INTO logins VALUES (?1, ?2, ?3, ?4)", rusqlite::params![url, user, blob, blocked]).unwrap();
+            };
+            add("https://example.com/login", "ann", encrypt("p@ss, w\"rd"), 0);
+            add("https://site.test/", "bob", encrypt(""), 0); // empty password: skipped
+            add("https://blocked.test/", "x", encrypt("y"), 1); // "never save" site: skipped
+            add("android://abc@com.app/", "z", encrypt("w"), 0); // non-web: skipped
+        }
+        let source = Source {
+            id: "chrome", name: "Chrome", kind: Kind::Chromium,
+            profile: dir.clone(), data: dir.clone(), apps: vec![], last_used: SystemTime::now(),
+        };
+        let (logins, locked) = chromium_logins(&source);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(locked, 0);
+        assert_eq!(logins, vec![("https://example.com".to_string(), "ann".to_string(), "p@ss, w\"rd".to_string())]);
     }
 }
