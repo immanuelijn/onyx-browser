@@ -78,8 +78,9 @@ async function latestRelease(force = false) {
     const windows = navigator.userAgent.includes('Windows');
     const asset = windows && (release.assets || []).find((a) => a.name === `Onyx-Setup-${version}.exe`);
     // Only send people to this repository's own downloads.
-    const url = asset && asset.browser_download_url.startsWith('https://github.com/immanuelijn/onyx-browser/') ? asset.browser_download_url : RELEASES;
-    const result = { version, url, checked: Date.now() };
+    const direct = asset && asset.browser_download_url.startsWith('https://github.com/immanuelijn/onyx-browser/');
+    const url = direct ? asset.browser_download_url : RELEASES;
+    const result = { version, url, checked: Date.now(), size: direct ? asset.size : 0 };
     localStorage.setItem('onyx-update', JSON.stringify(result));
     return result;
   } catch {

@@ -285,6 +285,8 @@ wrap_life_span_handler! {
                 s.open_browsers = s.open_browsers.saturating_sub(1);
                 s.open_browsers == 0
             }) {
+                // Last window: if an update was downloaded, apply it silently as we exit.
+                browser::apply_update_on_exit();
                 quit_message_loop();
             }
             let _ = self.kind;

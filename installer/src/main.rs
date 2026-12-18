@@ -28,8 +28,22 @@ enum Ui {
     Quit,
 }
 
+/// Onyx triggers this on exit ("--silent") to apply a staged update with no window: wait for Onyx
+/// to finish closing, install in place (keeping data), and don't relaunch — the user reopens. Any
+/// failure leaves the previous version in place.
+fn silent_update() {
+    let _ = install::close_onyx();
+    if let Err(e) = install::install(&|_, _| {}, false) {
+        eprintln!("Onyx silent update failed: {e}");
+        std::process::exit(1);
+    }
+}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
+    if std::env::args().any(|a| a == "--silent") {
+        return silent_update();
+    }
     install_without_window();
 }
 
@@ -43,6 +57,9 @@ fn install_without_window() {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn main() {
+    if std::env::args().any(|a| a == "--silent") {
+        return silent_update();
+    }
     let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()

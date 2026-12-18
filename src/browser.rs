@@ -339,6 +339,98 @@ fn fetch_suggestions(query: &str) {
 
 thread_local! {
     static SUGGEST_REQUEST: RefCell<Option<Urlrequest>> = const { RefCell::new(None) };
+    static UPDATE_REQUEST: RefCell<Option<Urlrequest>> = const { RefCell::new(None) };
+}
+
+// ---------- Silent auto-update: download the installer in the background, apply it on exit ----------
+
+/// Where a downloaded update installer waits until Onyx next closes.
+fn update_dir() -> std::path::PathBuf {
+    app::profile_dir().with_file_name("updates")
+}
+
+/// True if `latest` is a higher version than `current` (both "x.y.z").
+fn newer_version(latest: &str, current: &str) -> bool {
+    let part = |s: &str, i| s.split('.').nth(i).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+    for i in 0..3 {
+        if part(latest, i) != part(current, i) {
+            return part(latest, i) > part(current, i);
+        }
+    }
+    false
+}
+
+wrap_urlrequest_client! {
+    struct UpdateClient {
+        version: String,
+        expected: u64,
+        file: std::rc::Rc<RefCell<Option<std::fs::File>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, _request: Option<&mut Urlrequest>, data: *const u8, len: usize) {
+            use std::io::Write;
+            if !data.is_null() && len > 0 {
+                if let Some(file) = self.file.borrow_mut().as_mut() {
+                    let _ = file.write_all(unsafe { std::slice::from_raw_parts(data, len) });
+                }
+            }
+        }
+        fn on_request_complete(&self, _request: Option<&mut Urlrequest>) {
+            self.file.borrow_mut().take(); // close the file before checking/renaming it
+            finish_update_download(&self.version, self.expected);
+        }
+    }
+}
+
+/// Downloads the installer for `version` (expected exactly `size` bytes) from `url` into update_dir,
+/// so it can be applied silently when Onyx next closes. No cookies are sent. A download that doesn't
+/// end at exactly `size` bytes is discarded, so a truncated file is never run.
+fn download_update(version: &str, size: u64, url: &str) {
+    if version.is_empty() || !url.starts_with("https://github.com/immanuelijn/onyx-browser/") || size < 10_000_000 {
+        return;
+    }
+    let dir = update_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    // Already staged this version? Don't download it again.
+    if std::fs::read_to_string(dir.join("ready")).is_ok_and(|v| v.trim() == version) {
+        return;
+    }
+    let Ok(file) = std::fs::File::create(dir.join("installer.part")) else { return };
+    let Some(request) = request_create() else { return };
+    request.set_url(Some(&CefString::from(url)));
+    request.set_method(Some(&CefString::from("GET")));
+    request.set_flags(1 | 4); // skip + disable cache, no stored credentials
+    let mut client = UpdateClient::new(version.to_string(), size, std::rc::Rc::new(RefCell::new(Some(file))));
+    let handle = urlrequest_create(Some(&mut request.clone()), Some(&mut client), None);
+    UPDATE_REQUEST.with(|r| *r.borrow_mut() = handle);
+}
+
+/// Verifies the finished download (exact byte size) and marks it ready, or discards a bad one.
+fn finish_update_download(version: &str, expected: u64) {
+    let dir = update_dir();
+    let part = dir.join("installer.part");
+    let installer = dir.join("Onyx-Setup.exe");
+    if std::fs::metadata(&part).is_ok_and(|m| m.len() == expected) && std::fs::rename(&part, &installer).is_ok() {
+        let _ = std::fs::write(dir.join("ready"), version);
+    } else {
+        let _ = std::fs::remove_file(&part); // truncated or wrong size: try again on the next check
+    }
+    UPDATE_REQUEST.with(|r| *r.borrow_mut() = None);
+}
+
+/// On exit: if a newer update was downloaded, run its installer silently (it waits for Onyx to
+/// close, replaces it in place keeping data, and doesn't relaunch — the user reopens). Applied once.
+pub fn apply_update_on_exit() {
+    let dir = update_dir();
+    let Ok(version) = std::fs::read_to_string(dir.join("ready")) else { return };
+    let installer = dir.join("Onyx-Setup.exe");
+    if newer_version(version.trim(), env!("CARGO_PKG_VERSION")) && installer.exists() {
+        let _ = std::fs::remove_file(dir.join("ready")); // apply at most once
+        let _ = std::process::Command::new(&installer).arg("--silent").spawn();
+    }
 }
 
 /// Turns address-bar input into a URL: an Onyx page, a web address, or a search.
@@ -862,8 +954,6 @@ pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) 
         return;
     }
     menu.set_visible(1);
-    // A real menu takes keyboard focus for arrow-key navigation (suggest turns this back off).
-    View::from(&view).set_focusable(1);
     // The saved-logins menu leaves focus in the login field, so typing keeps working.
     if key != "logins" {
         view.request_focus();
@@ -880,7 +970,7 @@ fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) 
     if count == 0 {
         return hide_suggest();
     }
-    let (Some(window), Some(menu), Some(view)) = with(|s| (s.window.clone(), s.menu.clone(), s.menu_view.clone())) else { return };
+    let (Some(window), Some(menu), Some(toolbar)) = with(|s| (s.window.clone(), s.menu.clone(), s.toolbar.clone())) else { return };
     let area = window.bounds();
     let width = width.clamp(240, (area.width - 8).max(240));
     let height = (count as i32 * SUGGEST_ROW + 12).min(area.height - 8);
@@ -888,12 +978,13 @@ fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) 
     let y = point.y.clamp(4, (area.height - height - 4).max(4));
     menu_js(&format!("onyxMenu.suggest({rows}, {sel})"));
     menu.set_bounds(Some(&Rect { x, y, width, height }));
-    // The dropdown must never take keyboard focus, or showing it blurs the address bar and typing
-    // stops. Non-focusable means set_visible can't steal focus; mouse clicks still land. show_menu
-    // turns focus back on for real menus. Rows use onmousedown, so clicking a suggestion still works.
-    View::from(&view).set_focusable(0);
     menu.set_visible(1);
     with(|s| s.menu_open = Some("suggest".to_string()));
+    // Showing the overlay can briefly pull keyboard focus off the toolbar on Windows, firing the
+    // address bar's blur. Reassert the toolbar's focus and tell it to keep editing, so the deferred
+    // blur teardown (toolbar.js) is cancelled and typing continues uninterrupted.
+    toolbar.request_focus();
+    toolbar_js("onyx.keepEditing && onyx.keepEditing()");
 }
 
 /// Hides the suggestions overlay. Leaves focus where it is (the address bar keeps it).
@@ -1812,6 +1903,13 @@ pub fn command(line: &str, source: Option<Browser>) {
         "google-import" => import_from_google(),
         // The toolbar found a newer release (onyx.js latestRelease); arg is {version, url} JSON.
         "update-prompt" => show_dialog(430, 300, &format!("onyxDialog.update({arg})")),
+        // "<version> <size> <url>": download the installer in the background to apply on next exit.
+        "update-download" => {
+            let mut parts = arg.splitn(3, ' ');
+            if let (Some(version), Some(size), Some(url)) = (parts.next(), parts.next(), parts.next()) {
+                download_update(version, size.parse().unwrap_or(0), url);
+            }
+        }
         "migrate-yes" => run_migration(arg.to_string()),
         "migrate-no" => {
             store::save("migrated.json", &true);
@@ -1894,6 +1992,15 @@ pub fn command(line: &str, source: Option<Browser>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compares_update_versions() {
+        assert!(newer_version("1.0.9", "1.0.8"));
+        assert!(newer_version("1.1.0", "1.0.9"));
+        assert!(!newer_version("1.0.8", "1.0.8"));
+        assert!(!newer_version("1.0.7", "1.0.8"));
+        assert!(!newer_version("", "1.0.8"));
+    }
 
     #[test]
     fn cookies_of_a_site_and_its_subdomains() {

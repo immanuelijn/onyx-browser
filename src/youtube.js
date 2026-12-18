@@ -47,17 +47,34 @@
   if (document.documentElement) addStyle();
   else document.addEventListener('DOMContentLoaded', addStyle, { once: true });
 
-  // Fallback for ads that still get through.
-  setInterval(() => {
-    const player = document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting');
-    if (player) {
-      const video = player.querySelector('video');
-      if (video && Number.isFinite(video.duration) && video.duration > 0) {
+  // Fallback for ads that still slip past the pruning: skip or fast-forward them, and defuse the
+  // "ad blockers are not allowed" enforcement popup that pauses playback. YouTube renames these
+  // often, so match broadly.
+  const SKIP = '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button-container button, button[class*="skip"]';
+  const handle = () => {
+    const player = document.querySelector('.html5-video-player');
+    const adShowing = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+    // Anti-adblock enforcement: remove its dialog and note it, so we only resume a video IT paused.
+    let defusedEnforcement = false;
+    for (const el of document.querySelectorAll('ytd-enforcement-message-view-model, tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), .ytp-ad-enforcement-message-overlay')) {
+      el.remove();
+      defusedEnforcement = true;
+    }
+    const video = (player || document).querySelector('video');
+    if (adShowing && video) {
+      // Click a Skip button if one is up; otherwise race the ad to its end, muted.
+      const skip = document.querySelector(SKIP);
+      if (skip) { skip.click(); return; }
+      if (Number.isFinite(video.duration) && video.duration > 0) {
         video.muted = true;
+        try { video.playbackRate = 16; } catch { /* some states reject rate changes */ }
         video.currentTime = video.duration;
       }
+    } else if (defusedEnforcement && video && video.paused && !document.hidden) {
+      // Only when the enforcement popup we just removed had paused the real video.
+      video.play().catch(() => { /* autoplay policy may block; user can press play */ });
     }
-    const skip = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');
-    if (skip) skip.click();
-  }, 300);
+  };
+  setInterval(handle, 250);
+  document.addEventListener('DOMContentLoaded', handle, { once: true });
 })();

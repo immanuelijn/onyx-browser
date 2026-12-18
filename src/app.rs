@@ -20,6 +20,8 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
     let profile = CefString::from(profile_dir().to_string_lossy().as_ref());
     let settings = Settings {
         no_sandbox: (!cfg!(feature = "sandbox")) as _,
+        // Dark default for every browser view, so opening/closing/switching tabs never flashes white.
+        background_color: 0xFF0B0B0D,
         root_cache_path: profile.clone(),
         cache_path: profile,
         persist_session_cookies: 1, // stay logged in across restarts

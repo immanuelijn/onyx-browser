@@ -249,9 +249,11 @@ async function checkForUpdate(current) {
   updateChecked = true;
   const latest = await latestRelease();
   if (!latest || !newerVersion(latest.version, current)) return;
-  if (localStorage.getItem('onyx-update-prompted') === latest.version) return;
-  localStorage.setItem('onyx-update-prompted', latest.version);
-  send('update-prompt', JSON.stringify({ version: latest.version, url: latest.url }));
+  // No popup. On Windows, download the installer quietly; it's applied when Onyx is next reopened.
+  // The new-tab page's "Update" button is the only reminder. Elsewhere, that reminder is enough.
+  if (navigator.userAgent.includes('Windows') && latest.size) {
+    send('update-download', `${latest.version} ${latest.size} ${latest.url}`);
+  }
 }
 
 // ---------- Buttons ----------
@@ -274,13 +276,34 @@ addEventListener('pointerdown', () => send('menu-close'), true);
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
 // ---------- Address bar ----------
-address.onfocus = () => { editing = true; sugSel = -1; address.select(); send('hosts'); };
-address.onblur = () => {
-  editing = false;
+let blurTeardown = 0;
+address.onfocus = () => {
+  const wasEditing = editing; // a reclaim after a transient blur, not a fresh click
+  editing = true;
   sugSel = -1;
-  setTimeout(() => { if (!editing) send('suggest-hide'); }, 150); // let a click on the dropdown land first
-  const active = activeTab();
-  if (active) address.value = active.url;
+  clearTimeout(blurTeardown);
+  if (!wasEditing) { address.select(); send('hosts'); }
+};
+// A blur may be transient (the suggestions overlay briefly stealing focus). Defer the teardown and
+// keep `editing` true meanwhile, so if focus returns the typed text and dropdown survive; only a
+// real focus-out (no reclaim within the window) resets the bar.
+address.onblur = () => {
+  clearTimeout(blurTeardown);
+  blurTeardown = setTimeout(() => {
+    editing = false;
+    sugSel = -1;
+    sugRows = [];
+    send('suggest-hide');
+    const active = activeTab();
+    if (active) address.value = active.url;
+  }, 200);
+};
+// The browser calls this right after re-focusing the toolbar when the overlay appeared, so a
+// transient blur never tears down the edit.
+onyx.keepEditing = () => {
+  clearTimeout(blurTeardown);
+  editing = true;
+  if (document.activeElement !== address) address.focus();
 };
 address.onkeydown = (e) => {
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugRows.length) {
