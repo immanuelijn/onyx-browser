@@ -283,14 +283,19 @@ address.onfocus = () => {
   editing = true;
   sugSel = -1;
   clearTimeout(blurTeardown);
-  if (!wasEditing) { address.select(); send('hosts'); }
+  if (!wasEditing) { address.select(); send('hosts'); clickSelects = true; }
 };
-// The bar can still hold keyboard focus after an edit ended (a suggestion picked with the mouse),
-// so no focus event starts the next one: a click then selects the address, as on a fresh focus.
-address.addEventListener('click', () => { if (!editing) address.onfocus(); });
-// A blur may be transient (the suggestions overlay briefly stealing focus). Defer the teardown and
-// keep `editing` true meanwhile, so if focus returns the typed text and dropdown survive; only a
-// real focus-out (no reclaim within the window) resets the bar.
+// The click that starts an edit selects the whole address (the mouse-up after the focus would
+// otherwise leave just a cursor, and typing would add to the old address). Also when the bar still
+// held keyboard focus after an edit ended, so no focus event came. Later clicks place the cursor.
+let clickSelects = false;
+address.addEventListener('click', () => {
+  if (!editing) address.onfocus();
+  if (clickSelects && address.selectionStart === address.selectionEnd) address.select();
+  clickSelects = false;
+});
+// A blur may be brief (the window losing and regaining focus): the teardown waits, so the typed
+// text and dropdown survive if focus comes straight back.
 address.onblur = () => {
   clearTimeout(blurTeardown);
   blurTeardown = setTimeout(onyx.stopEditing, 200);
@@ -298,6 +303,8 @@ address.onblur = () => {
 // Ends the edit for good: Enter, a picked suggestion, or focus really leaving. Forgets what was
 // typed, so suggestions still on their way can't reopen the dropdown or pull focus back.
 onyx.stopEditing = () => {
+  // Let go of the bar, so the next click focuses it afresh and selects the address.
+  if (document.activeElement === address) address.blur();
   clearTimeout(blurTeardown);
   clearTimeout(sugFetchTimer);
   editing = false;
@@ -307,13 +314,6 @@ onyx.stopEditing = () => {
   send('suggest-hide');
   const active = activeTab();
   if (active) address.value = active.url;
-};
-// The browser calls this right after re-focusing the toolbar when the overlay appeared, so a
-// transient blur never tears down the edit.
-onyx.keepEditing = () => {
-  if (!editing) return send('suggest-hide'); // the edit already ended: never reclaim focus
-  clearTimeout(blurTeardown);
-  if (document.activeElement !== address) address.focus();
 };
 address.onkeydown = (e) => {
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugRows.length) {
@@ -345,6 +345,7 @@ function completion(typed, list = hosts) {
 address.addEventListener('input', (e) => {
   const typed = address.value; // what the user actually typed, before any inline completion
   editing = true; // typing is always an edit, so a page update can't overwrite it
+  clickSelects = false;
   if (!e.inputType || e.inputType.startsWith('insert')) {
     const host = completion(typed);
     if (host && address.selectionStart === typed.length) {

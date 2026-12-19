@@ -102,6 +102,11 @@ pub struct State {
     panel_target: String,
     menu: Option<OverlayController>,
     menu_view: Option<BrowserView>,
+    /// Address-bar suggestions: their own overlay, one that can't take keyboard focus (the menu's
+    /// can, and showing it took the keyboard from the address bar after one typed letter).
+    suggest: Option<OverlayController>,
+    suggest_view: Option<BrowserView>,
+    suggest_open: bool,
     /// The open menu ("menu", "tabmenu 3"...), and the last one closed with when.
     menu_open: Option<String>,
     menu_closed: Option<(String, Instant)>,
@@ -480,8 +485,7 @@ fn engine() -> String {
 // ---------- Window ----------
 
 /// A view showing one of Onyx's own window parts (toolbar, sidebar, menu).
-fn chrome_view(page: &str, background: u32) -> Option<BrowserView> {
-    let menu = page == "menu.html";
+fn chrome_view(page: &str, background: u32, menu: bool) -> Option<BrowserView> {
     let mut chrome_client = client::OnyxClient::new(client::Kind::Toolbar);
     let settings = BrowserSettings { background_color: background, ..Default::default() };
     browser_view_create(
@@ -495,9 +499,12 @@ fn chrome_view(page: &str, background: u32) -> Option<BrowserView> {
 }
 
 pub fn open_window() {
-    let (toolbar, sidebar, menu) = (chrome_view("toolbar.html", 0xFF000000), chrome_view("sidebar.html", 0xFF050506), chrome_view("menu.html", 0xFF1E1E22));
-    let dialog = chrome_view("dialog.html", 0xFF1E1E22);
+    let (toolbar, sidebar, menu) =
+        (chrome_view("toolbar.html", 0xFF000000, false), chrome_view("sidebar.html", 0xFF050506, false), chrome_view("menu.html", 0xFF1E1E22, true));
+    let dialog = chrome_view("dialog.html", 0xFF1E1E22, false);
+    let suggest = chrome_view("menu.html", 0xFF1E1E22, false);
     with(|s| {
+        s.suggest_view = suggest;
         s.dialog_view = dialog;
         s.toolbar = toolbar;
         s.sidebar = sidebar;
@@ -531,6 +538,7 @@ pub fn build_window(window: &Window) {
         return;
     };
     let (toolbar, sidebar, menu_view, dialog_view) = with(|s| (s.toolbar.clone(), s.sidebar.clone(), s.menu_view.clone(), s.dialog_view.clone()));
+    let suggest_view = with(|s| s.suggest_view.clone());
     let fill = |panel: &Panel, view: Option<&BrowserView>| {
         panel.set_to_fill_layout();
         if let Some(view) = view {
@@ -564,6 +572,11 @@ pub fn build_window(window: &Window) {
     if let Some(menu) = &menu {
         menu.set_visible(0);
     }
+    // can_activate = 0: shown without ever taking the keyboard from the address bar.
+    let suggest = suggest_view.and_then(|v| window.add_overlay_view(Some(&mut View::from(&v)), DockingMode::CUSTOM, 0));
+    if let Some(suggest) = &suggest {
+        suggest.set_visible(0);
+    }
     let dialog = dialog_view.and_then(|v| window.add_overlay_view(Some(&mut View::from(&v)), DockingMode::CUSTOM, 1));
     if let Some(dialog) = &dialog {
         dialog.set_visible(0);
@@ -576,6 +589,7 @@ pub fn build_window(window: &Window) {
         s.sidebar_panel = Some(sidebar_panel);
         s.side_panel = Some(side_panel);
         s.menu = menu;
+        s.suggest = suggest;
         s.dialog = dialog;
     });
     window.show();
@@ -945,6 +959,7 @@ fn menu_js(code: &str) {
 /// Opens menu `key` with `items` (JSON for menu.html) at `bounds`, kept inside the window.
 pub fn show_menu(key: &str, items: &Value, mut bounds: Rect, align_right: bool) {
     let (Some(window), Some(menu), Some(view)) = with(|s| (s.window.clone(), s.menu.clone(), s.menu_view.clone())) else { return };
+    hide_suggest();
     // Clicking the button of the menu that just closed (on that click) closes it, rather than reopening it.
     let just_closed = with(|s| s.menu_closed.as_ref().is_some_and(|(k, at)| k == key && at.elapsed().as_millis() < 350));
     if just_closed {
@@ -983,44 +998,38 @@ fn show_suggest(point: Point, width: i32, rows: &Value, count: usize, sel: i32) 
     if count == 0 {
         return hide_suggest();
     }
-    let (Some(window), Some(menu), Some(toolbar)) = with(|s| (s.window.clone(), s.menu.clone(), s.toolbar.clone())) else { return };
+    let (Some(window), Some(suggest)) = with(|s| (s.window.clone(), s.suggest.clone())) else { return };
     let area = window.bounds();
     let width = width.clamp(240, (area.width - 8).max(240));
     let height = (count as i32 * SUGGEST_ROW + 12).min(area.height - 8);
     let x = point.x.clamp(4, (area.width - width - 4).max(4));
     let y = point.y.clamp(4, (area.height - height - 4).max(4));
-    menu_js(&format!("onyxMenu.suggest({rows}, {sel})"));
-    menu.set_bounds(Some(&Rect { x, y, width, height }));
-    menu.set_visible(1);
-    with(|s| s.menu_open = Some("suggest".to_string()));
-    // Showing the overlay can briefly pull keyboard focus off the toolbar on Windows, firing the
-    // address bar's blur. Reassert the toolbar's focus and tell it to keep editing, so the deferred
-    // blur teardown (toolbar.js) is cancelled and typing continues uninterrupted.
-    toolbar.request_focus();
-    toolbar_js("onyx.keepEditing && onyx.keepEditing()");
+    suggest_js(&format!("onyxMenu.suggest({rows}, {sel})"));
+    suggest.set_bounds(Some(&Rect { x, y, width, height }));
+    suggest.set_visible(1);
+    with(|s| s.suggest_open = true);
+}
+
+fn suggest_js(code: &str) {
+    let frame = with(|s| s.suggest_view.clone()).and_then(|t| t.browser()).and_then(|b| b.main_frame());
+    if let Some(frame) = frame {
+        frame.execute_java_script(Some(&CefString::from(code)), Some(&CefString::from("")), 0);
+    }
 }
 
 /// Hides the suggestions overlay. Leaves focus where it is (the address bar keeps it).
 fn hide_suggest() {
-    if with(|s| s.menu_open.as_deref() != Some("suggest")) {
+    if !with(|s| std::mem::replace(&mut s.suggest_open, false)) {
         return;
     }
-    if let Some(menu) = with(|s| s.menu.clone()) {
-        menu.set_visible(0);
+    if let Some(suggest) = with(|s| s.suggest.clone()) {
+        suggest.set_visible(0);
     }
-    menu_js("onyxMenu.hide()");
-    with(|s| {
-        s.menu_closed = Some(("suggest".to_string(), Instant::now()));
-        s.menu_open = None;
-    });
+    suggest_js("onyxMenu.hide()");
 }
 
-/// Focus went elsewhere: close the menu, unless it was opened again (and focused) since. The
-/// suggestions dropdown keeps focus in the address bar on purpose, so this never closes it.
+/// Focus went elsewhere: close the menu, unless it was opened again (and focused) since.
 pub fn menu_lost_focus() {
-    if with(|s| s.menu_open.as_deref() == Some("suggest")) {
-        return;
-    }
     if with(|s| s.menu_view.clone()).is_some_and(|v| v.has_focus() == 0) {
         hide_menu();
     }
@@ -1298,7 +1307,7 @@ pub fn close_all_tabs() -> bool {
         s.closing = true;
         // The menu and dialog float over the window and aren't closed with it: without this
         // their pages stay open and Onyx never quits.
-        s.tabs.iter().map(|t| t.view.clone()).chain(s.menu_view.clone()).chain(s.dialog_view.clone()).collect()
+        s.tabs.iter().map(|t| t.view.clone()).chain(s.menu_view.clone()).chain(s.suggest_view.clone()).chain(s.dialog_view.clone()).collect()
     });
     for view in &views {
         if let Some(host) = view.browser().and_then(|b| b.host()) {
