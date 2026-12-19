@@ -3,6 +3,7 @@
 pub mod app;
 mod browser;
 mod client;
+mod default_browser;
 mod google;
 mod menus;
 mod migrate;

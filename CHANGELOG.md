@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+**New**
+- **Onyx for Linux.** A tarball for 64-bit Linux (Arch, Omarchy, Fedora, Debian, Ubuntu…) with a no-root `install.sh` that adds Onyx to your app launcher. Runs natively on Wayland (Hyprland, GNOME, KDE) and X11, with Chromium's sandbox on. Saved passwords go in your desktop keyring (Secret Service).
+- **Make Onyx your default browser** from Settings → On startup, on Windows and Linux. Onyx never asks you about it on its own.
+- **Links from other apps open in Onyx.** Opening a link while Onyx is running adds it as a tab in your window instead of starting a second copy.
+
+**Fixed**
+- **Pages without a background of their own are white again** (plain text files and simple sites showed black text on Onyx's dark background since 1.0.9). Tabs still open dark, with no white flash.
+
 ## 1.0.9
 
 **Fixed**

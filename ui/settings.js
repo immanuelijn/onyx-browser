@@ -107,6 +107,9 @@ $('resetStats').onclick = () => { if (confirm('Reset the "blocked" counters on t
 $('clearHistory').onclick = () => { if (confirm('Clear all browsing history? This can\'t be undone.')) onyxSend('history-clear'); };
 $('clearData').onclick = () => { if (confirm('Clear all cookies and cached files? You will be signed out of websites.')) onyxSend('clear-site-data'); };
 $('openNewTab').onclick = () => onyxSend('new');
+$('makeDefault').onclick = () => onyxSend('set-default');
+// shortcut: macOS isn't supported yet (default_browser.rs).
+$('defaultRow').hidden = navigator.userAgent.includes('Mac');
 
 // ---------- Passwords: the browser sends sites and usernames; a password only on Show or Copy ----------
 let vault = { logins: [], never: [] };

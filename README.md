@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="Onyx: a private browser for Windows and Mac that blocks ads, trackers, YouTube ads and fake sites. Written in Rust." width="100%">
+  <img src=".github/assets/banner.png" alt="Onyx: a private browser for Windows, Mac and Linux that blocks ads, trackers, YouTube ads and fake sites. Written in Rust." width="100%">
 </p>
 
 <h3 align="center">Private by default. Quiet by design.</h3>
@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.0.9.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
+  <a href="#linux"><img src="https://img.shields.io/badge/Linux-download-3a3a3c?style=for-the-badge&logo=linux&logoColor=white" alt="Linux: download"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.0.9-The_Release-d6a748?style=for-the-badge" alt="Version 1.0.9, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
@@ -86,6 +87,26 @@ Open the zip and run **Onyx Setup**. Onyx isn't signed by a registered Apple dev
 
 On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back and forward are ⌘[ and ⌘], and the window has the usual red, yellow and green buttons. Profile: `~/Library/Application Support/Onyx`.
 
+### Linux
+
+For 64-bit Linux with glibc 2.35 or newer: Arch and Arch-based setups like Omarchy, Fedora, Debian 12, Ubuntu 22.04 and newer. Onyx runs natively on Wayland (Hyprland, GNOME, KDE) and on X11, and picks the right one itself.
+
+Download `Onyx-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/immanuelijn/onyx-browser/releases/latest), then:
+
+```bash
+tar xzf Onyx-*-linux-x86_64.tar.gz
+```
+
+```bash
+Onyx-*-linux-x86_64/install.sh
+```
+
+No root needed: Onyx goes in `~/.local/share/onyx-browser`, with an app-launcher entry and the `onyx` command in `~/.local/bin`. Run `install.sh` from a newer download to update, and `install.sh --uninstall` to remove Onyx (your profile stays). Profile: `~/.local/share/Onyx`.
+
+Saved passwords go in your desktop's keyring through the Secret Service (GNOME Keyring, KWallet, KeePassXC). On a bare window manager such as Hyprland without one, install and start `gnome-keyring` first, or Onyx can't save passwords. If your system blocks the user namespaces Chromium's sandbox uses (Ubuntu 24.04 and newer do), `install.sh` prints the one `sudo` command that enables Onyx's sandbox helper instead. Onyx never runs without its sandbox.
+
+Updates aren't automatic on Linux yet: the new tab page shows an Update button when there's a new version.
+
 ## What Onyx does
 
 ### Privacy and Shields
@@ -103,7 +124,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 | **Global Privacy Control** | Sends `Sec-GPC: 1` and sets `navigator.globalPrivacyControl`, telling sites not to sell your data. |
 | **Private tabs** | Ctrl+Shift+N. Nothing is saved: cookies, cache and history are kept in memory and dropped when the last private tab closes. |
 | **Fake-site warnings** | Opening a lookalike like `cgatgpt.com` or `paypa1.com` shows *"Did you mean chatgpt.com?"* before the page loads. |
-| **Passwords** | Onyx offers to save passwords after you sign in and fills them when you click a login field. Encrypted by Windows (DPAPI) or your Mac's Keychain, only offered on the site they belong to, managed in Settings → Passwords. |
+| **Passwords** | Onyx offers to save passwords after you sign in and fills them when you click a login field. Encrypted by Windows (DPAPI), your Mac's Keychain or your Linux keyring, only offered on the site they belong to, managed in Settings → Passwords. |
 | **Safe downloads** | Programs, scripts and web pages ask where to save them first; a page can't flood you with files. |
 | **Cookies** | Third-party cookies are blocked; first-party cookies are kept, so you stay logged in. |
 | **WebRTC** | Sites can't see your local network address. |
@@ -180,7 +201,8 @@ src/
   client.rs     CEF callbacks: navigation, Shields, downloads, keys, popups
   menus.rs      main, tab, Shields, bookmark, saved-login and right-click menus
   migrate.rs    bookmarks, history and passwords from other browsers
-  passwords.rs  saved passwords (DPAPI on Windows, Keychain on macOS)
+  passwords.rs  saved passwords (DPAPI on Windows, Keychain on macOS, Secret Service on Linux)
+  default_browser.rs  Settings → Make default (Windows, Linux)
   login.js      notices logins and login fields, for the password manager
   scriptlets.js Onyx's own scriptlets for uBlock Origin's anti-adblock rules
   redirects.js  harmless stand-ins for blocked ad scripts
@@ -200,6 +222,7 @@ installer/      Onyx Setup: one file with Onyx inside and an animated window
 download/       the Windows installer (Git LFS); downloads are served from Releases
 package.sh      builds Onyx-<version>.zip and Onyx-Setup-<version>.exe (from Linux)
 build-mac.sh    builds Onyx.app and Onyx Setup for macOS (on a Mac, or by the Mac workflow)
+build-linux.sh  builds Onyx-<version>-linux-x86_64.tar.gz (linux/install.sh inside)
 ```
 
 ### Build from source
@@ -216,7 +239,7 @@ cargo install cargo-xwin
 
 The builds land in `dist/`. CEF itself (about 400 MB) is downloaded automatically on the first build.
 
-On Linux, `cargo build` and `cargo test` run Onyx natively, which is handy for development.
+On Linux, `cargo build` and `cargo test` run Onyx natively, and `./build-linux.sh` makes the Linux tarball (it needs cmake and ninja too).
 
 To refresh the filter lists before a release, run `python3 tools/update-lists.py`.
 

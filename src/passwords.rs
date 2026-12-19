@@ -201,10 +201,66 @@ mod system {
     }
 }
 
+#[cfg(all(target_os = "linux", not(test)))]
+mod system {
+    use secret_service::{EncryptionType, blocking::SecretService};
+    use std::collections::HashMap;
+
+    const SERVICE: &str = "Onyx saved password";
+
+    fn attributes(id: &str) -> HashMap<&str, &str> {
+        HashMap::from([("service", SERVICE), ("id", id)])
+    }
+
+    fn keyring() -> Result<SecretService<'static>, String> {
+        SecretService::connect(EncryptionType::Dh)
+            .map_err(|e| format!("No keyring is running (install gnome-keyring or KeePassXC with Secret Service): {e}"))
+    }
+
+    /// The password goes into the desktop keyring (GNOME Keyring, KWallet, KeePassXC); the file keeps nothing.
+    pub fn protect(id: u64, password: &str) -> Result<String, String> {
+        let ss = keyring()?;
+        let collection = ss.get_default_collection().map_err(|e| format!("Keyring: {e}"))?;
+        if collection.is_locked().unwrap_or(false) {
+            collection.unlock().map_err(|e| format!("Keyring is locked: {e}"))?;
+        }
+        let id = id.to_string();
+        collection
+            .create_item(&format!("Onyx password {id}"), attributes(&id), password.as_bytes(), true, "text/plain")
+            .map_err(|e| format!("Keyring: {e}"))?;
+        Ok(String::new())
+    }
+
+    pub fn unprotect(id: u64, _secret: &str) -> Option<String> {
+        let ss = keyring().ok()?;
+        let id = id.to_string();
+        let found = ss.search_items(attributes(&id)).ok()?;
+        let item = match found.unlocked.into_iter().next() {
+            Some(item) => item,
+            None => {
+                let item = found.locked.into_iter().next()?;
+                item.unlock().ok()?;
+                item
+            }
+        };
+        String::from_utf8(item.get_secret().ok()?).ok()
+    }
+
+    pub fn forget(id: u64) {
+        let Ok(ss) = keyring() else { return };
+        let id = id.to_string();
+        if let Ok(found) = ss.search_items(attributes(&id)) {
+            for item in found.unlocked.iter().chain(&found.locked) {
+                let _ = item.delete();
+            }
+        }
+    }
+}
+
+// Tests (and other Unixes) keep passwords in memory: a test run has no desktop keyring.
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos", target_os = "linux"))))]
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod system {
-    // shortcut: Linux is only used to develop Onyx, so passwords live in memory until it quits;
-    // use the Secret Service (libsecret) if Onyx ever ships for Linux.
     use std::{collections::HashMap, sync::Mutex};
 
     static MEMORY: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);

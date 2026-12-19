@@ -19,7 +19,8 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
     migrate_old_profile();
     let profile = CefString::from(profile_dir().to_string_lossy().as_ref());
     let settings = Settings {
-        no_sandbox: (!cfg!(feature = "sandbox")) as _,
+        // Linux's sandbox is built into Chromium (user namespaces, or chrome-sandbox); Windows and macOS need the feature.
+        no_sandbox: (!(cfg!(feature = "sandbox") || cfg!(target_os = "linux"))) as _,
         // Dark default for every browser view, so opening/closing/switching tabs never flashes white.
         background_color: 0xFF0B0B0D,
         root_cache_path: profile.clone(),
@@ -30,7 +31,9 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
         ..Default::default()
     };
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {
-        return 1;
+        // Already running: the links went to that window (on_already_running_app_relaunch).
+        let notified = get_exit_code() == sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32;
+        return if notified { 0 } else { 1 };
     }
     store::load_stats();
     std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
@@ -52,7 +55,7 @@ fn migrate_old_profile() {
 }
 
 /// Logins, cookies, cache: %LOCALAPPDATA%\Onyx\profile on Windows,
-/// ~/Library/Application Support/Onyx/profile on macOS.
+/// ~/Library/Application Support/Onyx/profile on macOS, ~/.local/share/Onyx/profile on Linux.
 pub fn profile_dir() -> PathBuf {
     #[cfg(test)]
     if let Some(dir) = TEST_PROFILE.lock().unwrap().clone() {
@@ -63,6 +66,7 @@ pub fn profile_dir() -> PathBuf {
         return PathBuf::from(home).join("Library/Application Support/Onyx/profile");
     }
     let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(std::env::temp_dir);
@@ -143,7 +147,20 @@ wrap_browser_process_handler! {
             if let Some(context) = request_context_get_global_context() {
                 set_privacy_prefs(&context);
             }
+            if let (Some(cmd), Ok(dir)) = (command_line_get_global(), std::env::current_dir()) {
+                let urls = browser::launch_urls(&cmd, &dir);
+                browser::with(|s| s.launch_urls = urls);
+            }
             browser::open_window();
+        }
+
+        /// Onyx is already open with this profile: Chromium forwards the new launch here
+        /// instead of starting a second copy, so its links open as tabs in this window.
+        fn on_already_running_app_relaunch(&self, command_line: Option<&mut CommandLine>, current_directory: Option<&CefString>) -> std::os::raw::c_int {
+            let dir = PathBuf::from(current_directory.map(|d| d.to_string()).unwrap_or_default());
+            let urls = command_line.map(|cmd| browser::launch_urls(cmd, &dir)).unwrap_or_default();
+            browser::relaunched(urls);
+            1
         }
     }
 }

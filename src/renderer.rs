@@ -11,6 +11,13 @@ const YOUTUBE_JS: &str = include_str!("youtube.js");
 const AUDIO_JS: &str = include_str!("audio.js");
 const LOGIN_JS: &str = include_str!("login.js");
 const FINGERPRINT_JS: &str = include_str!("fingerprint.js");
+/// Tabs open dark (no white flash), so a page that sets no background of its own and doesn't ask
+/// for dark gets the white every browser gives it, instead of black text on Onyx's dark.
+const DEFAULT_BACKGROUND_JS: &str = "document.addEventListener('DOMContentLoaded', () => {
+  const clear = (el) => !el || getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)';
+  const root = document.documentElement;
+  if (root && clear(root) && clear(document.body) && !getComputedStyle(root).colorScheme.includes('dark')) root.style.setProperty('background-color', 'Canvas');
+}, { once: true });";
 /// Renderer -> browser: a command from one of Onyx's own pages (window.onyxNative(line)).
 pub const COMMAND_MESSAGE: &str = "onyx-command";
 /// Renderer -> browser: login.js saw a login ("submit", "done" or "focus", then strings).
@@ -209,6 +216,10 @@ wrap_render_process_handler! {
             let url = CefString::from(&frame.url()).to_string();
             if frame.is_main() != 0 && url.starts_with("file://") {
                 add_command_function(context);
+            }
+            if frame.is_main() != 0 && (is_web(&url) || url.starts_with("file://")) {
+                let (mut result, mut error) = (None, None);
+                context.eval(Some(&CefString::from(DEFAULT_BACKGROUND_JS)), Some(&CefString::from(url.as_str())), 0, Some(&mut result), Some(&mut error));
             }
             if is_web(&url) {
                 add_audio_report(context, &url);

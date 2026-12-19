@@ -1,4 +1,5 @@
-# Publishes an Onyx release: the Windows installer from download/ plus Mac zips built on GitHub's Macs.
+# Publishes an Onyx release: the Windows installer from download/, Mac zips built on GitHub's Macs,
+# and the Linux tarball.
 # Runs only when started by hand: Actions tab → "Release Onyx" → Run workflow.
 # Downloads from a Release don't use the repo's Git LFS bandwidth, which a 192 MB installer runs out of fast.
 name: Release Onyx
@@ -45,3 +46,21 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           gh release upload "v$VERSION" dist/Onyx-Setup-*-mac-*.zip --clobber
+
+  linux:
+    needs: release
+    # The oldest supported Ubuntu, so the build runs on any distro with glibc 2.35 or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: ./build-linux.sh
+      - name: Add the Linux tarball to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          gh release upload "v$VERSION" dist/Onyx-*-linux-x86_64.tar.gz --clobber

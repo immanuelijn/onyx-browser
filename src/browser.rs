@@ -82,6 +82,8 @@ pub struct State {
     /// Recently closed tabs, for Ctrl+Shift+T.
     closed: Vec<String>,
     started: bool,
+    /// Links from the command line, opened after the startup tabs.
+    pub launch_urls: Vec<String>,
     search: String,
     startup: String,
     private_context: Option<RequestContext>,
@@ -1099,8 +1101,45 @@ fn open_startup_tabs() {
             let active = with(|s| s.tabs.get(session.active).or(s.tabs.first()).map(|t| t.id));
             active.into_iter().for_each(activate);
         }
-        None => new_tab(&new_tab_url(false)),
+        None if with(|s| s.launch_urls.is_empty()) => new_tab(&new_tab_url(false)),
+        None => {}
     }
+    for url in with(|s| std::mem::take(&mut s.launch_urls)) {
+        new_tab(&url);
+    }
+}
+
+/// Links Onyx was started with: by the desktop, another app, or as the default browser.
+pub fn launch_urls(cmd: &CommandLine, dir: &std::path::Path) -> Vec<String> {
+    let mut list = CefStringList::new();
+    cmd.arguments(Some(&mut list));
+    client::strings(&mut list).iter().filter_map(|arg| launch_url(arg, dir)).collect()
+}
+
+/// Only web pages and local files: never javascript:, data: or Onyx's own pages from outside.
+fn launch_url(arg: &str, dir: &std::path::Path) -> Option<String> {
+    let lower = arg.to_ascii_lowercase();
+    let url = if ["http://", "https://", "file://"].iter().any(|s| lower.starts_with(s)) {
+        arg.to_string()
+    } else {
+        let path = std::fs::canonicalize(dir.join(arg)).ok()?;
+        let path = path.to_string_lossy().replace('\\', "/");
+        let path = if path.starts_with('/') { path } else { format!("/{path}") };
+        format!("file://{}", encode(&path, "/:"))
+    };
+    (!is_ui_url(&url)).then_some(url)
+}
+
+/// A second launch (a link clicked in another app) hands its links to the running Onyx.
+pub fn relaunched(urls: Vec<String>) {
+    let Some(window) = with(|s| s.window.clone()) else { return };
+    if urls.is_empty() {
+        new_tab(&new_tab_url(false));
+    }
+    for url in urls {
+        new_tab(&url);
+    }
+    window.activate();
 }
 
 /// Fresh renderer settings for a new tab: what the page-start scripts should do.
@@ -1682,6 +1721,12 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "prefs" => apply_prefs(arg),
+        "set-default" => {
+            std::thread::spawn(|| {
+                let message = crate::default_browser::make_default().map_or_else(|e| e, String::from);
+                client::ui_task(move || toast(&message));
+            });
+        }
         "new" => new_tab(&new_tab_url(false)),
         "private" => open_tab(&new_tab_url(true), true, None, true),
         "new-right" => {
@@ -1992,6 +2037,22 @@ pub fn command(line: &str, source: Option<Browser>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_urls_are_only_web_pages_and_files() {
+        let dir = std::env::temp_dir().join(format!("onyx-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("my notes #1.txt"), "x").unwrap();
+        assert_eq!(launch_url("https://example.com/a?b#c", &dir).as_deref(), Some("https://example.com/a?b#c"));
+        assert_eq!(launch_url("HTTP://example.com", &dir).as_deref(), Some("HTTP://example.com"));
+        let file = launch_url("my notes #1.txt", &dir).unwrap();
+        assert!(file.starts_with("file:///") && file.ends_with("/my%20notes%20%231.txt"), "{file}");
+        for bad in ["javascript:alert(1)", "data:text/html,x", "chrome://settings", "missing.txt", "--remote-debugging-port=1"] {
+            assert_eq!(launch_url(bad, &dir), None, "{bad}");
+        }
+        assert_eq!(launch_url(&ui_url("settings.html"), &dir), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn compares_update_versions() {
