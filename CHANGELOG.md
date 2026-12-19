@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.9
+
+**Fixed**
+- **The address bar no longer kicks you out while typing.** A brief focus change when the suggestions dropdown appeared was cancelling your typing; the bar now holds your text and keeps editing through it, so you can type and search normally.
+- **No more white flash** when opening, closing or switching tabs — every view now starts on a dark background.
+- **Stronger YouTube ad blocking.** Ads that slip through are skipped or fast-forwarded, and YouTube's "ad blockers are not allowed" popup is dismissed and your video resumes.
+
+**Changed**
+- **Updates install themselves.** Instead of a popup asking you to download and run the installer, Onyx now downloads the update quietly in the background and applies it the next time you close and reopen — your data is kept. The new tab page's Update button is the only reminder.
+
 ## 1.0.8
 
 **Fixed**
