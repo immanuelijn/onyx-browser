@@ -8,6 +8,7 @@
 - **Links from other apps open in Onyx.** Opening a link while Onyx is running adds it as a tab in your window instead of starting a second copy.
 
 **Fixed**
+- **No more empty dark box on a Mac's first start.** The "Move in from another browser" dialog could appear before it had loaded and stay blank, with no way to close it. It now draws once it's ready, and Esc always closes a dialog.
 - **Pages without a background of their own are white again** (plain text files and simple sites showed black text on Onyx's dark background since 1.0.9). Tabs still open dark, with no white flash.
 
 ## 1.0.9

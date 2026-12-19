@@ -258,11 +258,13 @@
     $('pwNever').onclick = () => onyxSend('pw-never');
     $('pwLater').onclick = () => onyxSend('pw-dismiss');
     addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && open) onyxSend(open === 'savePw' ? 'pw-dismiss' : 'dialog-close');
+      // With nothing drawn (an empty box), Esc still closes it.
+      if (e.key === 'Escape') onyxSend(open === 'savePw' ? 'pw-dismiss' : 'dialog-close');
     });
     // Clicking elsewhere cancels "Close all tabs?"; the migration question stays until answered.
     addEventListener('blur', () => { if (open === 'closeAll') onyxSend('dialog-close'); });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
+    onyxSend('dialog-ready'); // draws a dialog that was asked for while this page was still loading
   </script>
 </body>
 </html>

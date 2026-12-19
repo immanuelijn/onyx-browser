@@ -84,6 +84,8 @@ pub struct State {
     started: bool,
     /// Links from the command line, opened after the startup tabs.
     pub launch_urls: Vec<String>,
+    /// The open dialog's drawing code, replayed if dialog.html wasn't loaded yet when it was sent.
+    dialog_code: String,
     search: String,
     startup: String,
     private_context: Option<RequestContext>,
@@ -794,6 +796,9 @@ fn show_dialog(width: i32, height: i32, code: &str) {
     hide_menu();
     let area = window.bounds();
     let (width, height) = (width.min(area.width - 16), height.min(area.height - 16));
+    // A dialog asked for before dialog.html loads (Onyx's first start on a Mac) would show as an
+    // empty box: dialog.html asks for it again with "dialog-ready" once it can draw it.
+    with(|s| s.dialog_code = code.to_string());
     dialog_js(code);
     dialog.set_bounds(Some(&Rect { x: (area.width - width) / 2, y: ((area.height - height) / 2 - 40).max(8), width, height }));
     dialog.set_visible(1);
@@ -804,6 +809,7 @@ fn hide_dialog() {
     if let Some(dialog) = with(|s| s.dialog.clone()) {
         dialog.set_visible(0);
     }
+    with(|s| s.dialog_code.clear());
     dialog_js("onyxDialog.hide()");
     if let Some(view) = with(|s| s.tabs.iter().find(|t| t.id == s.active).map(|t| t.view.clone())) {
         view.request_focus();
@@ -1919,6 +1925,12 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "dialog-close" => hide_dialog(),
+        "dialog-ready" => {
+            let code = with(|s| s.dialog_code.clone());
+            if !code.is_empty() {
+                dialog_js(&code);
+            }
+        }
         "pw-save" | "pw-never" | "pw-dismiss" | "login-fill" | "password-reveal" | "password-delete" | "password-never-remove" => {
             password_command(name, arg, source.as_ref())
         }
