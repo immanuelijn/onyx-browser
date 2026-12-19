@@ -260,6 +260,7 @@ async function checkForUpdate(current) {
 for (const id of ['new', 'back', 'forward', 'devtools', 'min', 'max', 'closewin']) {
   $(id).onclick = () => send(id);
 }
+$('downloads').onclick = () => send('panel', 'downloads');
 $('reload').onclick = () => send(activeTab() && activeTab().loading ? 'stop' : 'reload');
 $('zoom').onclick = () => send('zoom-reset');
 $('star').onclick = () => onyx.toggleBookmark();
