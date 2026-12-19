@@ -12,7 +12,9 @@ NAME=Onyx-$VERSION-linux-x86_64
 OUT=dist/$NAME
 rm -rf "$OUT" "$OUT.tar.gz"
 mkdir -p "$OUT/onyx"
-CEF=$(ls -dt $R/build/cef-dll-sys-*/out/cef_linux_x86_64 | head -1)
+# Found by name: newer Cargo versions nest build-script folders deeper than older ones.
+CEF=$(find "$R/build" -type d -name cef_linux_x86_64 -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+[ -n "$CEF" ] || { echo "CEF's runtime folder wasn't found under $R/build"; exit 1; }
 cp "$R/onyx" "$OUT/onyx/"
 # CEF runtime only: no headers or CMake files.
 for f in libcef.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json chrome-sandbox \
