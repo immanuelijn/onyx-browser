@@ -12,14 +12,16 @@ NAME=Onyx-$VERSION-linux-x86_64
 OUT=dist/$NAME
 rm -rf "$OUT" "$OUT.tar.gz"
 mkdir -p "$OUT/onyx"
-# CEF's build copies its runtime next to the binary; ship only that, no headers or CMake files.
-for f in onyx libcef.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json chrome-sandbox \
+CEF=$(ls -dt $R/build/cef-dll-sys-*/out/cef_linux_x86_64 | head -1)
+cp "$R/onyx" "$OUT/onyx/"
+# CEF runtime only: no headers or CMake files.
+for f in libcef.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json chrome-sandbox \
          icudtl.dat v8_context_snapshot.bin resources.pak chrome_100_percent.pak chrome_200_percent.pak CREDITS.html; do
-  cp "$R/$f" "$OUT/onyx/"
+  cp "$CEF/$f" "$OUT/onyx/"
 done
 # CEF ships libcef.so with debug info (1.4 GB); users don't need it.
 strip --strip-debug "$OUT/onyx/libcef.so"
-cp -r "$R/locales" "$OUT/onyx/"
+cp -r "$CEF/locales" "$OUT/onyx/"
 cp -r ui "$OUT/onyx/ui"
 echo "$VERSION" > "$OUT/onyx/VERSION"
 cp linux/install.sh "$OUT/"
