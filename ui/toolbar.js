@@ -285,44 +285,54 @@ address.onfocus = () => {
   clearTimeout(blurTeardown);
   if (!wasEditing) { address.select(); send('hosts'); }
 };
+// The bar can still hold keyboard focus after an edit ended (a suggestion picked with the mouse),
+// so no focus event starts the next one: a click then selects the address, as on a fresh focus.
+address.addEventListener('click', () => { if (!editing) address.onfocus(); });
 // A blur may be transient (the suggestions overlay briefly stealing focus). Defer the teardown and
 // keep `editing` true meanwhile, so if focus returns the typed text and dropdown survive; only a
 // real focus-out (no reclaim within the window) resets the bar.
 address.onblur = () => {
   clearTimeout(blurTeardown);
-  blurTeardown = setTimeout(() => {
-    editing = false;
-    sugSel = -1;
-    sugRows = [];
-    send('suggest-hide');
-    const active = activeTab();
-    if (active) address.value = active.url;
-  }, 200);
+  blurTeardown = setTimeout(onyx.stopEditing, 200);
+};
+// Ends the edit for good: Enter, a picked suggestion, or focus really leaving. Forgets what was
+// typed, so suggestions still on their way can't reopen the dropdown or pull focus back.
+onyx.stopEditing = () => {
+  clearTimeout(blurTeardown);
+  clearTimeout(sugFetchTimer);
+  editing = false;
+  sugSel = -1;
+  sugRows = [];
+  sugTyped = '';
+  send('suggest-hide');
+  const active = activeTab();
+  if (active) address.value = active.url;
 };
 // The browser calls this right after re-focusing the toolbar when the overlay appeared, so a
 // transient blur never tears down the edit.
 onyx.keepEditing = () => {
+  if (!editing) return send('suggest-hide'); // the edit already ended: never reclaim focus
   clearTimeout(blurTeardown);
-  editing = true;
   if (document.activeElement !== address) address.focus();
 };
 address.onkeydown = (e) => {
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugRows.length) {
     e.preventDefault();
-    sugSel = e.key === 'ArrowDown'
-      ? (sugSel + 1 >= sugRows.length ? -1 : sugSel + 1)
-      : (sugSel <= -1 ? sugRows.length - 1 : sugSel - 1);
-    address.value = sugSel < 0 ? sugTyped : sugRows[sugSel].value;
+    // Row 0 is the typed text itself and starts highlighted, so Down goes straight to row 1.
+    const at = Math.max(sugSel, 0), n = sugRows.length;
+    sugSel = (at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    address.value = sugSel === 0 ? sugTyped : sugRows[sugSel].value;
     address.setSelectionRange(address.value.length, address.value.length);
     sendSug();
   } else if (e.key === 'Enter') {
-    const value = (sugSel >= 0 ? sugRows[sugSel].value : address.value).trim();
+    const value = (sugSel > 0 ? sugRows[sugSel].value : address.value).trim();
     if (!value) return;
-    sugRows = []; send('suggest-hide');
+    onyx.stopEditing();
     send('go', value);
     address.blur();
   } else if (e.key === 'Escape') {
-    if (sugRows.length) { sugRows = []; sugSel = -1; send('suggest-hide'); }
+    // First Esc closes the dropdown (and keeps it closed until more is typed); the next leaves the bar.
+    if (sugRows.length) { sugRows = []; sugSel = -1; sugClosed = true; clearTimeout(sugFetchTimer); send('suggest-hide'); }
     else address.blur();
   }
 };
@@ -334,6 +344,7 @@ function completion(typed, list = hosts) {
 }
 address.addEventListener('input', (e) => {
   const typed = address.value; // what the user actually typed, before any inline completion
+  editing = true; // typing is always an edit, so a page update can't overwrite it
   if (!e.inputType || e.inputType.startsWith('insert')) {
     const host = completion(typed);
     if (host && address.selectionStart === typed.length) {
@@ -343,14 +354,21 @@ address.addEventListener('input', (e) => {
   }
   sugSel = -1;
   sugTyped = typed;
+  sugClosed = false;
   refreshSug();
 });
 
 // ---------- Address-bar suggestions (dropdown drawn by the menu overlay) ----------
-let sugRows = [], sugSel = -1, sugTyped = '', sugFetchTimer = 0;
+let sugRows = [], sugSel = -1, sugTyped = '', sugFetchTimer = 0, sugClosed = false;
 const sugEngine = { query: '', list: [] };
 const engineLabel = () => (SEARCH_ENGINES[state.search] || {}).name || 'DuckDuckGo';
-const looksUrl = (t) => /^https?:\/\//i.test(t) || (!/\s/.test(t) && /\.[^\s.]{2,}$/.test(t));
+// Mirrors to_url in browser.rs: decides the first row's icon (globe or search).
+const looksUrl = (t) => {
+  if (/^(https?|file):\/\//i.test(t)) return true;
+  if (/\s/.test(t)) return false;
+  const host = t.split(/[/?#]/)[0].replace(/:\d+$/, '');
+  return host === 'localhost' || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.\p{L}{2,}$/u.test(host);
+};
 
 /** Builds up to 8 dropdown rows for `typed`: the Enter action, live engine suggestions, then local
  * bookmarks and most-visited sites. Each row's `value` is fed straight to the "go" command. */
@@ -379,7 +397,7 @@ function sugRect() {
 }
 function sendSug() {
   if (!sugRows.length) return send('suggest-hide');
-  send('suggest-show', JSON.stringify({ ...sugRect(), rows: sugRows, sel: sugSel }));
+  send('suggest-show', JSON.stringify({ ...sugRect(), rows: sugRows, sel: Math.max(sugSel, 0) }));
 }
 function refreshSug() {
   const active = activeTab();
@@ -395,7 +413,7 @@ function refreshSug() {
 }
 // The browser's native fetch calls this with the engine's suggestions for `query`.
 onyx.suggestions = (list, query) => {
-  if (query !== sugTyped) return;
+  if (!editing || sugClosed || query !== sugTyped) return;
   sugEngine.query = query;
   sugEngine.list = Array.isArray(list) ? list.filter((s) => typeof s === 'string') : [];
   sugRows = buildRows(sugTyped);

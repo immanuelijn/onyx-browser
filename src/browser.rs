@@ -456,16 +456,21 @@ pub fn to_url(input: &str, engine: &str) -> String {
         return text.to_string();
     }
     let host = text.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_name = host.split(':').next().unwrap_or_default();
-    let looks_like_address = !text.contains(' ')
-        && (host_name == "localhost"
-            || host_name.parse::<std::net::Ipv4Addr>().is_ok()
-            || (host_name.contains('.') && !host_name.starts_with('.') && !host_name.ends_with('.')));
-    if looks_like_address {
-        let local = host_name == "localhost" || host_name.parse::<std::net::Ipv4Addr>().is_ok();
+    let (host_name, port) = host.split_once(':').unwrap_or((host, "0"));
+    let local = host_name == "localhost" || host_name.parse::<std::net::Ipv4Addr>().is_ok();
+    if !text.contains(char::is_whitespace) && port.parse::<u16>().is_ok() && (local || is_domain(host_name)) {
         return format!("{}://{text}", if local { "http" } else { "https" });
     }
     search_url(engine, text)
+}
+
+/// "example.com", "sub.example.co.uk": labels of letters, digits and hyphens, ending in a
+/// top-level domain of letters. So "3.5", "e.g.", "a@b.com" and "what...why" are searches.
+fn is_domain(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && labels.last().is_some_and(|tld| tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic))
 }
 
 fn engine() -> String {
@@ -1787,6 +1792,8 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "go" => {
+            // Also from a clicked suggestion, which the toolbar doesn't see: its edit is over.
+            toolbar_js("onyx.stopEditing && onyx.stopEditing()");
             if let Some(frame) = active.as_ref().and_then(|b| b.main_frame()) {
                 frame.load_url(Some(&CefString::from(to_url(arg, &engine()).as_str())));
                 frame.browser().and_then(|b| b.host()).inspect(|h| h.set_focus(1));
@@ -2064,6 +2071,24 @@ mod tests {
         }
         assert_eq!(launch_url(&ui_url("settings.html"), &dir), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn typed_text_is_an_address_or_a_search() {
+        let go = |t: &str| to_url(t, "ddg");
+        for (typed, url) in [
+            ("example.com", "https://example.com"),
+            ("Sub.Example.co.uk/a?b=1#c", "https://Sub.Example.co.uk/a?b=1#c"),
+            ("example.com:8443/x", "https://example.com:8443/x"),
+            ("localhost:8000", "http://localhost:8000"),
+            ("127.0.0.1:8000/a.html", "http://127.0.0.1:8000/a.html"),
+            ("https://example.com/a b", "https://example.com/a b"),
+        ] {
+            assert_eq!(go(typed), url);
+        }
+        for typed in ["cats", "what is rust", "3.5", "1.5 cups", "e.g.", "a@b.com", "what...why", ".net", "c++", "example.com is down", "foo:bar.com", "v1.2.3"] {
+            assert!(go(typed).starts_with("https://duckduckgo.com/?q="), "{typed} -> {}", go(typed));
+        }
     }
 
     #[test]

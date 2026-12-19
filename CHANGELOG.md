@@ -5,6 +5,13 @@
 **New**
 - **A Downloads button in the toolbar**, next to the menu. It opens your downloads in the side panel.
 
+**Fixed**
+- **Searching no longer pulls you back into the address bar.** Suggestions that arrived after you pressed Enter (or picked one, or clicked into the page) reopened the dropdown and took the keyboard away from the page.
+- **Typing in the address bar is never wiped by a page update**, and clicking the bar always selects the old address instead of adding to it.
+- **Esc keeps the suggestions closed** until you type again.
+- **The Down arrow goes straight to the first suggestion.** The top row (what you typed) starts highlighted, and only the row Enter will open is blue.
+- **Numbers, emails and abbreviations are searched**, not opened as websites: "3.5", "e.g.", "me@example.com".
+
 ## 1.1.0
 
 **New**

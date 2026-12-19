@@ -77,8 +77,10 @@
   .sug .ico { flex: none; color: #c7c7cc; }
   .sug .text { flex: none; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sug .sub { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sug.sel, .sug.hot { background: var(--accent); color: #fff; }
-  .sug.sel .ico, .sug.hot .ico, .sug.sel .sub, .sug.hot .sub { color: #fff; }
+  /* The row under a resting mouse is only tinted: the blue row is the one Enter opens. */
+  .sug.hot { background: rgba(255,255,255,.07); }
+  .sug.sel { background: var(--accent); color: #fff; }
+  .sug.sel .ico, .sug.sel .sub { color: #fff; }
 </style>
 </head>
 <body>
