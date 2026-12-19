@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 
 **New**
 - **A Downloads button in the toolbar**, next to the menu. It opens your downloads in the side panel.
