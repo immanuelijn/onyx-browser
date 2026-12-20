@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2
 
 **Fixed**
 - **The address bar takes more than one letter again, and Enter searches.** The suggestions dropdown opened in a window that grabbed the keyboard, so after the first letter nothing else reached the bar. Suggestions now have their own window that can never take the keyboard.
