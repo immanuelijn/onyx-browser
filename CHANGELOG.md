@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.5
 
 **New**
 - **Video wallpapers.** The new tab page takes a WebM video (up to 200 MB) next to photos and GIFs. MP4 works only when Onyx can play its codec; H.264 isn't included.
