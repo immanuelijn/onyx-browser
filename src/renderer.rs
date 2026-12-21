@@ -226,13 +226,15 @@ wrap_render_process_handler! {
                 add_login_report(context, &url);
             }
             let config = CONFIG.lock().ok().and_then(|c| c.as_ref().map(|(c, _)| c.clone())).unwrap_or_else(shields::config);
-            // about:blank and srcdoc frames run as the page that made them.
-            let inherited = !is_web(&url) && (url.is_empty() || url.starts_with("about:"));
+            // about:blank, srcdoc and data: frames run as the page that made them; a blob: names its page.
+            // shortcut: workers (OffscreenCanvas) get no page-start script, CEF has no hook for them.
+            let blob_page = url.strip_prefix("blob:").filter(|inner| is_web(inner));
+            let inherited = !is_web(&url) && blob_page.is_none() && (url.is_empty() || url.starts_with("about:") || url.starts_with("data:"));
             let page_url = if inherited {
                 let parent = frame.parent().or_else(|| browser.as_ref().and_then(|b| b.main_frame()));
                 parent.map(|p| CefString::from(&p.url()).to_string()).unwrap_or_default()
             } else {
-                url.clone()
+                blob_page.unwrap_or(&url).to_string()
             };
             let Some(code) = page_start_script(&page_url, &config, inherited) else { return };
             let (mut result, mut error) = (None, None);

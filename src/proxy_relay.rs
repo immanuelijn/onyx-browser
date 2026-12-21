@@ -26,7 +26,7 @@ pub fn start(upstream: String, user: &str, password: &str) -> io::Result<u16> {
 fn relay(mut client: TcpStream, upstream: &str, auth: &str) -> io::Result<()> {
     let (head, rest) = read_head(&mut client)?;
     let mut server = TcpStream::connect(upstream)?;
-    server.write_all(add_login(&head, auth).as_bytes())?;
+    server.write_all(&add_login(&head, auth).chars().map(|c| c as u8).collect::<Vec<u8>>())?;
     server.write_all(&rest)?;
     let (mut client_in, mut server_out) = (client.try_clone()?, server.try_clone()?);
     let up = std::thread::spawn(move || {
@@ -46,7 +46,8 @@ fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
     loop {
         if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
             let rest = data.split_off(end + 4);
-            return Ok((String::from_utf8_lossy(&data).into_owned(), rest));
+            // Bytes as chars one to one (and back in relay), so header bytes that aren't UTF-8 survive.
+            return Ok((data.iter().map(|&b| b as char).collect(), rest));
         }
         if data.len() > 64 * 1024 {
             return Err(io::Error::other("request head too long"));

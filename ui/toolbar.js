@@ -56,6 +56,11 @@ window.onyx = {
     $('max').title = state.maximized ? 'Restore' : 'Maximize';
     if (state.version) checkForUpdate(state.version);
 
+    $('instance').hidden = !state.instance;
+    if (state.instance) {
+      $('instance').textContent = `Instance ${state.instance.n}`;
+      $('instance').title = state.instance.proxied ? 'A separate Onyx, browsing through its own proxy' : 'A separate Onyx with its own logins. No proxy: same IP address as your main window';
+    }
     $('zoom').hidden = !state.zoom || state.zoom === 100;
     $('zoom').textContent = `${state.zoom}%`;
     $('shield').hidden = !state.site; // web pages only
@@ -205,7 +210,7 @@ function updateTab(el, tab) {
 /** Onyx's logo for the new tab page and Onyx's own pages, a globe for sites without an icon. */
 function fallbackIcon(url) {
   if (!url || url.startsWith('onyx://')) return 'icon.png';
-  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c9c9d1" stroke-width="1.3">${ICONS.globe}</svg>`)}`;
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c9c9d1" stroke-width="1.3">${ONYX_ICONS.globe}</svg>`)}`;
 }
 
 function closeAnimation(el) {

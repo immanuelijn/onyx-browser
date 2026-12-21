@@ -109,6 +109,16 @@ fn save_history_soon() {
     });
 }
 
+/// Before quitting: history and icons changed in the last moments (a just-cleared history too).
+pub fn save_pending() {
+    if SAVE_PENDING.with(|p| p.replace(false)) {
+        with_history(|h| save("history.json", h));
+    }
+    if ICONS_PENDING.with(|p| p.replace(false)) {
+        with_icons(|i| save("icons.json", i));
+    }
+}
+
 pub fn add_visit(url: &str) {
     if !url.starts_with("http") {
         return;
@@ -116,6 +126,11 @@ pub fn add_visit(url: &str) {
     with_history(|h| {
         if h.last().is_some_and(|v| v.url == url) {
             return; // reload, or the same page reported twice
+        }
+        // A page rewriting its own address in a loop (pushState) is one visit, not thousands pushing the rest out.
+        if let Some(last) = h.last_mut().filter(|v| now() - v.time < 1000 && site_of(&v.url) == site_of(url)) {
+            last.url = url.into();
+            return;
         }
         h.push(Visit { url: url.into(), title: String::new(), time: now() });
         if h.len() > MAX_HISTORY {

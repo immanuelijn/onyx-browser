@@ -364,6 +364,7 @@ window.__onyxShields = (text) => {
 };
 window.__onyxShields(css);
 if (!generic) return;
+const log = console.log.bind(console); // sites often replace console.log with nothing
 const seenClasses = new Set(), seenIds = new Set();
 let newClasses = [], newIds = [], timer = 0;
 const collect = (el) => {
@@ -375,9 +376,9 @@ const flush = () => {
   timer = 0;
   for (const root of pending) if (root.isConnected) scan(root);
   pending = [];
-  if (!newClasses.length && !newIds.length) return;
-  console.log(prefix + JSON.stringify({ c: newClasses.slice(0, 3000), i: newIds.slice(0, 3000) }));
-  newClasses = []; newIds = [];
+  while (newClasses.length || newIds.length) {
+    log(prefix + JSON.stringify({ c: newClasses.splice(0, 3000), i: newIds.splice(0, 3000) }));
+  }
 };
 const scan = (root) => {
   if (root.nodeType !== 1) return;

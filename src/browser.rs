@@ -1078,6 +1078,10 @@ fn toggle_panel(target: &str) {
         _ => return,
     };
     with(|s| s.panel_target = target.clone());
+    // A closed panel's site stays loaded (it reopens where it was) but must not keep playing sound.
+    if let Some(host) = with(|s| s.panel_view.clone()).and_then(|v| v.browser()).and_then(|b| b.host()) {
+        host.set_audio_muted(url.is_none() as i32);
+    }
     if let Some(url) = url {
         match with(|s| s.panel_view.clone()) {
             Some(view) => {
@@ -1146,11 +1150,21 @@ pub fn launch_urls(cmd: &CommandLine, dir: &std::path::Path) -> Vec<String> {
 /// Only web pages and local files: never javascript:, data: or Onyx's own pages from outside.
 fn launch_url(arg: &str, dir: &std::path::Path) -> Option<String> {
     let lower = arg.to_ascii_lowercase();
-    let url = if ["http://", "https://", "file://"].iter().any(|s| lower.starts_with(s)) {
+    let url = if lower.starts_with("http://") || lower.starts_with("https://") {
         arg.to_string()
     } else {
-        let path = std::fs::canonicalize(dir.join(arg)).ok()?;
+        // A file: link is rebuilt from the real path like any other file, so odd spellings
+        // (FILE:, /./, localhost) can't slip an Onyx page past the check below.
+        let path = if lower.starts_with("file://") {
+            let rest = arg[7..].strip_prefix("localhost").unwrap_or(&arg[7..]);
+            let path = String::from_utf8(percent_decode(&rest[..rest.find(['?', '#']).unwrap_or(rest.len())])).ok()?;
+            if cfg!(windows) { path.trim_start_matches('/').to_string() } else { path }
+        } else {
+            arg.to_string()
+        };
+        let path = std::fs::canonicalize(dir.join(path)).ok()?;
         let path = path.to_string_lossy().replace('\\', "/");
+        let path = path.trim_start_matches("//?/").to_string(); // Windows' long-path prefix
         let path = if path.starts_with('/') { path } else { format!("/{path}") };
         format!("file://{}", encode(&path, "/:"))
     };
@@ -1300,6 +1314,9 @@ pub fn remove_tab(id: u32) {
         }
         Some(_) => {}
         None => {
+            if let Some(window) = &window {
+                client::save_window_size(window);
+            }
             with(|s| s.closing = true);
             if let Some(window) = window {
                 window.close();
@@ -1455,6 +1472,7 @@ pub fn render() {
         "site": shields::host_of(&page_url).map(|h| shields::registrable_domain(&h)).unwrap_or_default(),
         "search": search_name(&engine()),
         "version": env!("CARGO_PKG_VERSION"),
+        "instance": crate::app::instance().map(|(n, proxy)| json!({"n": n, "proxied": proxy.is_some()})),
     });
     if with(|s| s.menu_open.as_deref() == Some("menu")) {
         menu_js(&format!("onyxMenu.zoom({})", state["zoom"]));
@@ -1606,7 +1624,8 @@ pub fn shields_panel_data() -> Value {
         "scripts": scripts_blocked(&browser, &url),
         "fingerprint": shields::config().fingerprint,
         "private": is_private(&browser),
-        "favicon": if favicon.starts_with("https://") || favicon.starts_with("data:image/") { favicon } else { String::new() },
+        // Not for private tabs: the panel is in the normal profile and would fetch and cache the icon there.
+        "favicon": if !is_private(&browser) && (favicon.starts_with("https://") || favicon.starts_with("data:image/")) { favicon } else { String::new() },
     })
 }
 
@@ -1669,7 +1688,15 @@ fn clear_site(site: &str) {
         cookies.visit_all_cookies(Some(&mut SiteCookies::new(site.to_string())));
     }
     let Some(host) = with(|s| s.toolbar.clone()).and_then(|t| t.browser()).and_then(|b| b.host()) else { return };
-    for origin in [format!("https://{site}"), format!("https://www.{site}"), format!("http://{site}"), format!("http://www.{site}")] {
+    // Its subdomains' storage too (app.site, mail.site): the ones in history.
+    // shortcut: a subdomain never in history (history cleared, or only seen in frames) keeps its storage; track origins per site if that matters.
+    let mut origins = vec![format!("https://{site}"), format!("https://www.{site}"), format!("http://{site}"), format!("http://www.{site}")];
+    for visit in store::history() {
+        if let Some(origin) = crate::passwords::origin_of(&visit.url).filter(|o| o.ends_with(&format!(".{site}")) && !origins.contains(o)) {
+            origins.push(origin);
+        }
+    }
+    for origin in origins {
         let Some(mut params) = dictionary_value_create() else { continue };
         params.set_string(Some(&CefString::from("origin")), Some(&CefString::from(origin.as_str())));
         params.set_string(Some(&CefString::from("storageTypes")), Some(&CefString::from("all")));
@@ -1749,7 +1776,8 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "prefs" => apply_prefs(arg),
-        "new-instance" => toast(&match crate::app::open_instance() {
+        // With a link ("new-instance https://…"), the new instance opens it. Web links only: it becomes a program argument.
+        "new-instance" => toast(&match crate::app::open_instance(Some(arg).filter(|a| a.starts_with("https://") || a.starts_with("http://"))) {
             Ok(()) if crate::app::proxy_list().is_empty() => "New instance: own logins and cookies, same IP address (add proxies in Settings → Instances)".into(),
             Ok(()) => "New instance opened on its own proxy".into(),
             Err(e) => format!("Couldn't open a new instance: {e}"),
@@ -2098,6 +2126,10 @@ mod tests {
             assert_eq!(launch_url(bad, &dir), None, "{bad}");
         }
         assert_eq!(launch_url(&ui_url("settings.html"), &dir), None);
+        for sneaky in [ui_url("settings.html").replacen("file://", "FILE://", 1), ui_url("settings.html").replacen("file://", "file://localhost", 1), ui_url("settings.html").replace("/ui/", "/./ui/")] {
+            assert_eq!(launch_url(&sneaky, &dir), None, "{sneaky}");
+        }
+        assert_eq!(launch_url(&format!("file://{}/my%20notes%20%231.txt", dir.display()), &dir), Some(file.clone()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

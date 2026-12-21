@@ -19,8 +19,8 @@ function tick() {
 
 // ---------- Wallpaper: a wave theme, or the user's own photo or GIF (kept on this device) ----------
 const bg = $('bg');
-// A GIF is kept whole in IndexedDB (local storage holds about 5 MB, and re-encoding would stop it moving);
-// local storage then just says 'gif'.
+// A GIF or video is kept whole in IndexedDB (local storage holds about 5 MB, and re-encoding would stop it
+// moving); local storage then just says 'gif' or 'video'.
 const gifStore = (mode, use) => new Promise((resolve, reject) => {
   const open = indexedDB.open('onyx-wallpaper', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('files');
@@ -28,12 +28,15 @@ const gifStore = (mode, use) => new Promise((resolve, reject) => {
   open.onsuccess = () => {
     const tx = open.result.transaction('files', mode);
     const req = use(tx.objectStore('files'));
-    tx.oncomplete = () => resolve(req.result);
-    tx.onerror = () => reject(tx.error);
+    tx.oncomplete = () => { open.result.close(); resolve(req.result); };
+    // onabort too: running out of space aborts without an error event.
+    tx.onerror = tx.onabort = () => { open.result.close(); reject(tx.error); };
   };
 });
 let gifUrl = null; // object URL of the GIF (or of its first frame, with Reduced animations)
+let gifCall = 0;
 async function gifBackground(still) {
+  const call = ++gifCall;
   if (gifUrl?.still !== still) {
     const blob = await gifStore('readonly', (files) => files.get('gif'));
     if (!blob) return '';
@@ -47,6 +50,8 @@ async function gifBackground(still) {
       URL.revokeObjectURL(url);
       url = canvas.toDataURL('image/jpeg', 0.9);
     }
+    // A newer call started meanwhile (the setting was flipped back): its result wins.
+    if (call !== gifCall) { if (url.startsWith('blob:')) URL.revokeObjectURL(url); throw new Error('superseded'); }
     if (gifUrl?.url.startsWith('blob:')) URL.revokeObjectURL(gifUrl.url);
     gifUrl = { url, still };
   }
@@ -55,14 +60,25 @@ async function gifBackground(still) {
 function setBackground(value) {
   if (value) localStorage.setItem('onyx-background', value);
   else localStorage.removeItem('onyx-background');
-  if (value !== 'gif') gifStore('readwrite', (files) => files.delete('gif')).catch(() => {});
+  if (value !== 'gif' && value !== 'video') gifStore('readwrite', (files) => files.delete('gif')).catch(() => {});
   applyBackground();
 }
 function applyBackground() {
   const prefs = loadPrefs();
   const photo = PRIVATE ? null : localStorage.getItem('onyx-background');
   const theme = PRIVATE ? 'orchid' : localStorage.getItem('onyx-theme') || DEFAULT_THEME;
-  if (photo === 'gif') {
+  const video = $('bgVideo');
+  if (photo !== 'video') { video.hidden = true; video.pause(); }
+  if (photo === 'video') {
+    gifBackground(false).then((url) => {
+      if (video.src !== url) video.src = url;
+      video.hidden = false;
+      bg.style.backgroundImage = '';
+      // Reduced animations: the first frame only.
+      if (prefs.reduceMotion) video.pause(); else video.play().catch(() => {});
+    }, () => {});
+    document.documentElement.classList.remove('light');
+  } else if (photo === 'gif') {
     gifBackground(!!prefs.reduceMotion).then((url) => { bg.style.backgroundImage = url ? `url("${url}")` : ''; }, () => {});
     document.documentElement.classList.remove('light');
   } else if (photo) {
@@ -127,13 +143,25 @@ $('photo').onclick = () => $('file').click();
 $('nophoto').onclick = () => setBackground(null);
 $('file').onchange = () => {
   const picked = $('file').files[0];
-  if (!picked || !picked.type.startsWith('image/')) return;
-  if (picked.type === 'image/gif') {
-    if (picked.size > 50e6) { alert('That GIF is too large (over 50 MB).'); return; }
-    gifStore('readwrite', (files) => files.put(picked, 'gif'))
-      .then(() => { gifUrl = null; setBackground('gif'); }, () => alert('Onyx couldn\'t save that GIF.'));
+  $('file').value = ''; // so picking the same file again later still fires
+  if (!picked) return;
+  const moving = picked.type === 'image/gif' ? 'gif' : picked.type.startsWith('video/') ? 'video' : null;
+  if (moving) {
+    if (picked.size > (moving === 'gif' ? 50e6 : 200e6)) { alert(`That ${moving} is too large (over ${moving === 'gif' ? 50 : 200} MB).`); return; }
+    const keep = () => gifStore('readwrite', (files) => files.put(picked, 'gif'))
+      .then(() => { gifUrl = null; setBackground(moving); }, () => alert(`Onyx couldn't save that ${moving}.`));
+    if (moving === 'gif') { keep(); return; }
+    // Only keep a video Onyx can play (WebM always; MP4 depends on its codec).
+    const probe = document.createElement('video');
+    const url = URL.createObjectURL(picked);
+    probe.onloadeddata = () => { URL.revokeObjectURL(url); keep(); };
+    probe.onerror = () => { URL.revokeObjectURL(url); alert('Onyx can\'t play that video. Try a WebM file.'); };
+    probe.muted = true;
+    probe.preload = 'auto';
+    probe.src = url;
     return;
   }
+  if (!picked.type.startsWith('image/')) return;
   // Shrink big photos so they fit in local storage (about 5 MB).
   const img = new Image();
   img.onload = () => {
@@ -183,7 +211,7 @@ function tile(name, url, onRemove, extraClass = '') {
   } else {
     const letter = document.createElement('span');
     letter.className = 'letter';
-    letter.textContent = (name || '?').trim()[0].toUpperCase();
+    letter.textContent = ((name || '').trim()[0] || '?').toUpperCase();
     letter.style.background = letterColor(name);
     a.querySelector('.tile').append(letter);
   }

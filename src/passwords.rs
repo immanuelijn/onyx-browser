@@ -142,6 +142,16 @@ pub fn never_list() -> Vec<String> {
     with(|v| v.never.clone())
 }
 
+/// The keyring name of a secret. Each instance numbers its logins from 1 again, so an instance's
+/// logins carry its number; proxy passwords (ids with the top bit set) are shared by all of them.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn keyring_key(id: u64) -> String {
+    match crate::app::instance() {
+        Some((n, _)) if id >> 63 == 0 => format!("{n}:{id}"),
+        _ => id.to_string(),
+    }
+}
+
 /// Other secrets Onyx keeps the same way (proxy passwords). `id` must not be a login's id.
 pub fn protect_secret(id: u64, secret: &str) -> Result<String, String> {
     system::protect(id, secret)
@@ -201,16 +211,16 @@ mod system {
 
     /// The password goes into the login Keychain; the file keeps nothing.
     pub fn protect(id: u64, password: &str) -> Result<String, String> {
-        set_generic_password(SERVICE, &id.to_string(), password.as_bytes()).map_err(|e| format!("Keychain: {e}"))?;
+        set_generic_password(SERVICE, &super::keyring_key(id), password.as_bytes()).map_err(|e| format!("Keychain: {e}"))?;
         Ok(String::new())
     }
 
     pub fn unprotect(id: u64, _secret: &str) -> Option<String> {
-        String::from_utf8(get_generic_password(SERVICE, &id.to_string()).ok()?).ok()
+        String::from_utf8(get_generic_password(SERVICE, &super::keyring_key(id)).ok()?).ok()
     }
 
     pub fn forget(id: u64) {
-        let _ = delete_generic_password(SERVICE, &id.to_string());
+        let _ = delete_generic_password(SERVICE, &super::keyring_key(id));
     }
 }
 
@@ -237,7 +247,7 @@ mod system {
         if collection.is_locked().unwrap_or(false) {
             collection.unlock().map_err(|e| format!("Keyring is locked: {e}"))?;
         }
-        let id = id.to_string();
+        let id = super::keyring_key(id);
         collection
             .create_item(&format!("Onyx password {id}"), attributes(&id), password.as_bytes(), true, "text/plain")
             .map_err(|e| format!("Keyring: {e}"))?;
@@ -246,7 +256,7 @@ mod system {
 
     pub fn unprotect(id: u64, _secret: &str) -> Option<String> {
         let ss = keyring().ok()?;
-        let id = id.to_string();
+        let id = super::keyring_key(id);
         let found = ss.search_items(attributes(&id)).ok()?;
         let item = match found.unlocked.into_iter().next() {
             Some(item) => item,
@@ -261,7 +271,7 @@ mod system {
 
     pub fn forget(id: u64) {
         let Ok(ss) = keyring() else { return };
-        let id = id.to_string();
+        let id = super::keyring_key(id);
         if let Ok(found) = ss.search_items(attributes(&id)) {
             for item in found.unlocked.iter().chain(&found.locked) {
                 let _ = item.delete();

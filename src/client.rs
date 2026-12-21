@@ -28,6 +28,7 @@ const MENU_LINK_TAB: i32 = 26501;
 const MENU_LINK_PRIVATE: i32 = 26502;
 const MENU_SEARCH: i32 = 26503;
 const MENU_IMAGE_TAB: i32 = 26504;
+const MENU_LINK_INSTANCE: i32 = 26509;
 const MENU_COPY_LINK: i32 = 26505;
 
 // Key codes and modifier flags as CEF reports them (Windows virtual-key codes).
@@ -504,15 +505,10 @@ wrap_request_handler! {
                 ui_task(|| browser::toast("Onyx doesn't open web pages saved on this computer: they could read Onyx's settings."));
                 return 1;
             }
-            let Some(host) = url
-                .strip_prefix("https://")
-                .or_else(|| url.strip_prefix("http://"))
-                .and_then(|rest| rest.split(['/', ':', '?', '#']).next())
-            else {
-                return 0;
-            };
-            let Some(target) = shields::find_lookalike(host) else { return 0 };
-            let domain = shields::registrable_domain(host);
+            // host_of drops "user:password@", which would otherwise hide the real host from the check.
+            let Some(host) = shields::host_of(&url) else { return 0 };
+            let Some(target) = shields::find_lookalike(&host) else { return 0 };
+            let domain = shields::registrable_domain(&host);
             if browser::with(|s| s.allowed_hosts.contains(&domain)) {
                 return 0;
             }
@@ -797,6 +793,11 @@ wrap_download_handler! {
                 d.total = item.total_bytes();
                 d.done = complete;
                 d.canceled = canceled;
+                // A Save dialog may have put it somewhere other than Downloads.
+                let path = owned(item.full_path());
+                if !path.is_empty() {
+                    d.path = path;
+                }
                 new
             });
             if first_time {
@@ -835,6 +836,7 @@ wrap_context_menu_handler! {
             if !owned(params.link_url()).is_empty() {
                 add(MENU_LINK_TAB, "Open link in new tab");
                 add(MENU_LINK_PRIVATE, "Open link in private tab");
+                add(MENU_LINK_INSTANCE, "Open link in new instance");
                 add(MENU_COPY_LINK, "Copy link address");
             }
             if params.media_type() == ContextMenuMediaType::IMAGE && owned(params.source_url()).starts_with("http") {
@@ -886,11 +888,20 @@ wrap_context_menu_handler! {
         ) -> ::std::os::raw::c_int {
             let (Some(browser), Some(params)) = (browser, params) else { return 0 };
             let private = browser::is_private(browser);
-            let open = move |url: String, private: bool| ui_task(move || browser::open_tab(&url, private, browser::after_active(), false));
+            // Web links only: a page must not get file: or Onyx's own pages opened through the menu.
+            let open = move |url: String, private: bool| {
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    ui_task(move || browser::open_tab(&url, private, browser::after_active(), false));
+                }
+            };
             match command_id {
                 MENU_INSPECT => browser::show_dev_tools(browser, Some(Point { x: params.xcoord(), y: params.ycoord() })),
                 MENU_LINK_TAB => open(owned(params.link_url()), private),
                 MENU_LINK_PRIVATE => open(owned(params.link_url()), true),
+                MENU_LINK_INSTANCE => {
+                    let link = owned(params.link_url());
+                    ui_task(move || browser::command(&format!("new-instance {link}"), None));
+                }
                 MENU_IMAGE_TAB => open(owned(params.source_url()), private),
                 MENU_COPY_LINK => {
                     // CEF has no clipboard call: copy through a hidden field in Onyx's toolbar.
@@ -1026,14 +1037,7 @@ wrap_window_delegate! {
                 return 0; // "Close all tabs?" is showing; its button closes the window again
             }
             if let Some(window) = window.filter(|_| !browser::with(|s| s.closing)) {
-                // Remember the size for next time (the normal size, not the maximized one).
-                let mut size = store::load::<store::WindowSize>("window.json").unwrap_or_default();
-                size.maximized = window.is_maximized() != 0;
-                if !size.maximized && !browser::with(|s| s.fullscreen) {
-                    let bounds = window.bounds();
-                    (size.width, size.height) = (bounds.width, bounds.height);
-                }
-                store::save("window.json", &size);
+                save_window_size(window);
             }
             browser::close_all_tabs() as _
         }
@@ -1099,6 +1103,17 @@ wrap_panel_delegate! {
 }
 
 /// Keeps the site's icon for the new tab page, sidebar and bookmarks bar (normal tabs only).
+/// Remembers the window's size for next time (the normal size, not the maximized one).
+pub fn save_window_size(window: &Window) {
+    let mut size = store::load::<store::WindowSize>("window.json").unwrap_or_default();
+    size.maximized = window.is_maximized() != 0;
+    if !size.maximized && !browser::with(|s| s.fullscreen) {
+        let bounds = window.bounds();
+        (size.width, size.height) = (bounds.width, bounds.height);
+    }
+    store::save("window.json", &size);
+}
+
 fn save_icon(browser: &Browser, icon_url: &str) {
     if !icon_url.starts_with("http") || browser::is_private(browser) || browser::tab_id(browser).is_none() {
         return;

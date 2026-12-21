@@ -42,6 +42,7 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
     std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
     run_message_loop();
     store::save_stats();
+    store::save_pending();
     store::flush();
     shutdown();
     0
@@ -140,12 +141,13 @@ pub fn window_title() -> String {
 }
 
 /// Starts another Onyx: a separate window with its own logins, cookies and history.
-pub fn open_instance() -> std::io::Result<()> {
+pub fn open_instance(link: Option<&str>) -> std::io::Result<()> {
     // Keep the switches Onyx was started with (not its links, nor a debugging port the new one can't share).
     let switches = std::env::args().skip(1).filter(|a| {
-        a.starts_with("--") && !a.starts_with("--remote-debugging") && !a.starts_with(&format!("--{INSTANCE_SWITCH}"))
+        // --single-argument (Windows link launches) would swallow the instance switch as a link.
+        a.starts_with("--") && !a.starts_with("--remote-debugging") && a != "--single-argument" && !a.starts_with(&format!("--{INSTANCE_SWITCH}"))
     });
-    std::process::Command::new(std::env::current_exe()?).args(switches).arg(format!("--{INSTANCE_SWITCH}")).spawn().map(drop)
+    std::process::Command::new(std::env::current_exe()?).args(switches).arg(format!("--{INSTANCE_SWITCH}")).args(link).spawn().map(drop)
 }
 
 /// The proxies instances use, one per line in Onyx/proxies.txt (shared by every instance).
@@ -170,6 +172,9 @@ pub fn set_proxy_list(text: &str) -> Vec<String> {
     let (mut lines, mut secrets, mut bad) = (Vec::new(), std::collections::HashMap::new(), Vec::new());
     for entered in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let (line, password) = split_password(entered);
+        if lines.contains(&line) {
+            continue; // listed twice
+        }
         let Some((_, _, user)) = parse_proxy(&line) else {
             let reason = if !entered.starts_with("http://") && entered.contains('@') { "only http:// proxies can take a password" } else { "not a proxy" };
             bad.push(format!("{} ({reason})", line));
@@ -315,6 +320,19 @@ pub fn set_privacy_prefs(context: &RequestContext) {
     let int = |n| value_create().inspect(|v| { v.set_int(n); });
     let text = |s: &str| value_create().inspect(|v| { v.set_string(Some(&CefString::from(s))); });
 
+    // Chromium's own default search engine is Google, and for Google it phones home when idle (AI-mode
+    // eligibility, preconnects). Onyx searches from its own pages; tell Chromium its engine is DuckDuckGo.
+    set("default_search_provider_data.template_url_data", value_create().inspect(|v| {
+        if let Some(engine) = dictionary_value_create() {
+            for (key, text) in [("short_name", "DuckDuckGo"), ("keyword", "duckduckgo.com"), ("url", "https://duckduckgo.com/?q={searchTerms}")] {
+                engine.set_string(Some(&CefString::from(key)), Some(&CefString::from(text)));
+            }
+            v.set_dictionary(Some(&mut engine.clone()));
+        }
+    }));
+    // No speculative connections to sites the user hasn't asked for (2 = never).
+    set("net.network_prediction_options", int(2));
+    set("search.suggest_enabled", value_create().inspect(|v| { v.set_bool(0); }));
     // Block third-party cookies; first-party cookies (logins) keep working.
     set("profile.cookie_controls_mode", int(1));
     // Don't reveal the local network address to sites through WebRTC.
@@ -327,10 +345,15 @@ wrap_app! {
     pub struct OnyxApp;
 
     impl App {
-        /// An instance's proxy, for all of its traffic.
+        /// Privacy switches, and an instance's proxy for all of its traffic.
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
-            let is_browser = process_type.is_none_or(|t| t.to_string().is_empty());
-            if let (true, Some(cmd), Some((_, Some(proxy)))) = (is_browser, command_line, instance()) {
+            let (true, Some(cmd)) = (process_type.is_none_or(|t| t.to_string().is_empty()), command_line) else { return };
+            // Chromium's own background traffic (component updates, clock checks, reports to Google): off.
+            for switch in ["disable-background-networking", "disable-component-update", "disable-domain-reliability", "no-pings"] {
+                cmd.append_switch(Some(&CefString::from(switch)));
+            }
+            cmd.append_switch_with_value(Some(&CefString::from("disable-features")), Some(&CefString::from("NetworkTimeServiceQuerying")));
+            if let Some((_, Some(proxy))) = instance() {
                 cmd.append_switch_with_value(Some(&CefString::from("proxy-server")), Some(&CefString::from(proxy)));
             }
         }

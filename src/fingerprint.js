@@ -49,8 +49,12 @@
   // One pixel in each block of 16 (same density as before, a sixteenth of the hashing: games and editors read canvases every frame).
   function farblePixels(data) {
     const pixels = data.length >>> 2;
+    // The noise also depends on the picture, so a page can't read it off a blank canvas and subtract it.
+    let mix = 0;
+    for (let i = 0; i < data.length; i += 61) mix = (mix * 31 + data[i]) | 0;
+    mix = hash(mix);
     for (let block = 0; block < pixels; block += 16) {
-      const h = hash(block);
+      const h = hash(block ^ mix);
       const pixel = block + (h & 15);
       if (pixel < pixels) data[pixel * 4 + ((h >>> 4) % 3)] ^= 1;
     }
@@ -135,8 +139,12 @@
   const farbledChannels = new WeakMap();
   /** Scales each sample by 1 ± 0.0000001, far below hearing. */
   function farbleSamples(samples, salt) {
+    // As for pixels: the noise depends on the sound too.
+    let mix = 0;
+    for (let i = 0; i < samples.length; i += 61) mix = (mix * 31 + samples[i] * 1e6) | 0;
+    mix = hash(mix);
     for (let i = 0; i < samples.length; i++) {
-      samples[i] *= 1 + ((hash(salt + i) & 0xffff) / 0xffff - 0.5) * 2e-7;
+      samples[i] *= 1 + ((hash((salt + i) ^ mix) & 0xffff) / 0xffff - 0.5) * 2e-7;
     }
   }
   if (window.AudioBuffer) {

@@ -43,6 +43,7 @@ fn main_menu() -> Vec<Item> {
     let mut items = vec![
         keyed("plus", "New tab", "new", "Ctrl+T"),
         keyed("mask", "New private tab", "private", "Ctrl+Shift+N"),
+        keyed("layout", "New instance", "new-instance", "Ctrl+Alt+Q"),
         keyed("reopen", "Reopen closed tab", "reopen", "Ctrl+Shift+T"),
         Item::Separator,
         Item::Zoom,
@@ -95,6 +96,7 @@ fn bookmark_menu(url: &str) -> Vec<Item> {
         item("open", "Open", format!("go-url {url}")),
         item("plus", "Open in new tab", format!("tab {url}")),
         item("mask", "Open in private tab", format!("tab-private {url}")),
+        item("layout", "Open in new instance", format!("new-instance {url}")),
         Item::Separator,
         item("trash", "Remove bookmark", format!("bookmark-remove {url}")),
     ]

@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **Video wallpapers.** The new tab page takes a WebM video (up to 200 MB) next to photos and GIFs. MP4 works only when Onyx can play its codec; H.264 isn't included.
+- **More for instances.** An "Instance N" badge in the toolbar, "New instance" in the menu, and "Open link in new instance" on links and bookmarks.
+
+**Privacy fixes**
+- **No more background traffic to Google.** Chromium's clock check, component updates, "AI mode" check and preconnects to its built-in search engine are off. Idle, Onyx only checks GitHub for its own updates (plus Chromium's one-time spell-check dictionary download).
+- Passwords saved in an instance could overwrite the main window's in the system keyring (macOS, Linux). Each instance now has its own entries; passwords saved inside an instance before this version need saving again.
+- The fake-site warning could be skipped with a `user@` in the address.
+- Fingerprint noise now depends on the picture or sound, so a page can't measure and remove it, and it also covers `data:` and `blob:` frames.
+- "Forget me" and "Clear site data" also clear a site's subdomains (the ones in your history).
+- Clearing history right before closing Onyx now sticks. A page can no longer flood your history by rewriting its own address.
+- The Shields panel no longer loads a private tab's site icon in the normal profile. Links to local files or Onyx's own pages can't be opened from a page's right-click menu or by odd spellings on the command line.
+
+**Fixed**
+- A site in the side panel no longer keeps playing sound after the panel is closed.
+- The window size is remembered when the last tab is closed; "Show in folder" finds files saved elsewhere than Downloads; tabs without an icon show the globe.
+- Generic ad hiding works on sites that silence the console and on very large pages.
+- Wallpaper picker: picking the same file again works, a full disk is reported, and toggling Reduced animations quickly can't leave the wrong image.
+- Windows: Ctrl+Alt+Q now opens an instance when Onyx was started from a link.
+
 ## 1.1.4
 
 - **Proxies with a login.** Settings → Instances takes `http://user:password@host:port`. The password goes into your system keyring (Windows DPAPI, macOS Keychain, the Linux keyring), never into Onyx's files, and the instance logs in to the proxy for every request, background ones included. Only `http://` proxies can take a login.
