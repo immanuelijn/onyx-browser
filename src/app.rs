@@ -90,7 +90,12 @@ fn onyx_dir() -> PathBuf {
 const INSTANCE_SWITCH: &str = "onyx-instance";
 
 /// This process's instance: its number, the lock that keeps the number taken while it runs, and its proxy.
-static INSTANCE: std::sync::OnceLock<(u32, std::fs::File, Option<String>)> = std::sync::OnceLock::new();
+static INSTANCE: std::sync::OnceLock<(u32, std::fs::File, Option<Proxy>)> = std::sync::OnceLock::new();
+
+struct Proxy {
+    /// scheme://host:port for --proxy-server: the proxy itself, or the relay that logs in to it.
+    server: String,
+}
 
 /// Takes the lowest free instance number (a number frees up when its window closes, even after a crash).
 fn claim_instance() -> Option<()> {
@@ -101,16 +106,30 @@ fn claim_instance() -> Option<()> {
         let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).ok()?;
         if lock.try_lock().is_ok() {
             let proxies = proxy_list();
-            let proxy = (!proxies.is_empty()).then(|| proxies[(n as usize - 1) % proxies.len()].clone());
+            let proxy = (!proxies.is_empty()).then(|| {
+                let line = &proxies[(n as usize - 1) % proxies.len()];
+                let (server, _, user) = parse_proxy(line).expect("proxy_list keeps valid lines");
+                let Some(user) = user else { return Proxy { server } };
+                // The password comes from the system keyring; without it the proxy will refuse, and say so.
+                let password = proxy_secrets().get(line).and_then(|(id, secret)| crate::passwords::unprotect_secret(*id, secret));
+                let upstream = server.trim_start_matches("http://").to_string();
+                match crate::proxy_relay::start(upstream, &user, password.as_deref().unwrap_or_default()) {
+                    Ok(port) => Proxy { server: format!("http://127.0.0.1:{port}") },
+                    Err(e) => {
+                        eprintln!("Onyx: could not start the proxy login relay: {e}");
+                        Proxy { server }
+                    }
+                }
+            });
             return INSTANCE.set((n, lock, proxy)).ok();
         }
     }
     None
 }
 
-/// The instance number (None in the main window) and its proxy.
+/// The instance number (None in the main window) and its proxy server.
 pub fn instance() -> Option<(u32, Option<&'static str>)> {
-    INSTANCE.get().map(|(n, _, proxy)| (*n, proxy.as_deref()))
+    INSTANCE.get().map(|(n, _, proxy)| (*n, proxy.as_ref().map(|p| p.server.as_str())))
 }
 
 pub fn window_title() -> String {
@@ -130,35 +149,101 @@ pub fn open_instance() -> std::io::Result<()> {
 }
 
 /// The proxies instances use, one per line in Onyx/proxies.txt (shared by every instance).
+/// Lines carry no passwords: those are in the system keyring (see proxy_secrets).
 pub fn proxy_list() -> Vec<String> {
     std::fs::read_to_string(onyx_dir().join("proxies.txt"))
         .unwrap_or_default()
         .lines()
-        .filter_map(|line| valid_proxy(line.trim()).then(|| line.trim().to_string()))
+        .filter_map(|line| parse_proxy(line.trim()).is_some().then(|| line.trim().to_string()))
         .collect()
 }
 
-/// Saves the proxy list; returns the lines that aren't proxies Chromium can use.
+/// Proxy line -> (keyring id, what the system gave back: DPAPI's encrypted password on Windows, empty elsewhere).
+fn proxy_secrets() -> std::collections::HashMap<String, (u64, String)> {
+    store::load_from(&onyx_dir().join("proxy-secrets.json")).unwrap_or_default()
+}
+
+/// Saves the proxy list. `scheme://user:password@host:port` lines keep the password in the system keyring;
+/// `scheme://user@host:port` keeps the password saved before. Returns the lines that weren't saved, and why.
 pub fn set_proxy_list(text: &str) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let bad = lines.iter().filter(|l| !valid_proxy(l)).map(|l| l.to_string()).collect();
-    let good: Vec<&str> = lines.into_iter().filter(|l| valid_proxy(l)).collect();
-    let path = onyx_dir().join("proxies.txt");
-    if let Err(e) = std::fs::create_dir_all(onyx_dir()).and_then(|_| std::fs::write(path, good.join("\n"))) {
+    let old = proxy_secrets();
+    let (mut lines, mut secrets, mut bad) = (Vec::new(), std::collections::HashMap::new(), Vec::new());
+    for entered in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (line, password) = split_password(entered);
+        let Some((_, _, user)) = parse_proxy(&line) else {
+            let reason = if !entered.starts_with("http://") && entered.contains('@') { "only http:// proxies can take a password" } else { "not a proxy" };
+            bad.push(format!("{} ({reason})", line));
+            continue;
+        };
+        let saved = match password {
+            Some(password) => {
+                let id = old.get(&line).map(|(id, _)| *id).unwrap_or_else(|| (1 << 63) | store::now() << 8 | lines.len() as u64);
+                match crate::passwords::protect_secret(id, password) {
+                    Ok(secret) => Some((id, secret)),
+                    Err(e) => {
+                        bad.push(format!("{line} ({e})"));
+                        continue;
+                    }
+                }
+            }
+            None => old.get(&line).cloned(),
+        };
+        match (user.is_some(), saved) {
+            (true, None) => bad.push(format!("{line} (add its password: scheme://user:password@host:port)")),
+            (true, Some(saved)) => {
+                secrets.insert(line.clone(), saved);
+                lines.push(line);
+            }
+            (false, _) => lines.push(line),
+        }
+    }
+    for (line, (id, _)) in &old {
+        if !secrets.contains_key(line) {
+            crate::passwords::forget_secret(*id);
+        }
+    }
+    let dir = onyx_dir();
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("proxies.txt"), lines.join("\n"))) {
         eprintln!("Onyx: could not save the proxies: {e}");
     }
+    store::save_to(&dir.join("proxy-secrets.json"), &secrets);
     bad
 }
 
-/// scheme://host:port, with a scheme Chromium's --proxy-server takes. No user:password (Chromium
-/// can't take them on the command line) and nothing that could add more switches or rules.
-fn valid_proxy(line: &str) -> bool {
-    let Some((scheme, rest)) = line.split_once("://") else { return false };
-    let Some((host, port)) = rest.rsplit_once(':') else { return false };
-    matches!(scheme, "http" | "https" | "socks4" | "socks5")
+/// "http://user:pw@host:1" -> ("http://user@host:1", Some("pw")). The password may hold ':' and '@'.
+fn split_password(entered: &str) -> (String, Option<&str>) {
+    let Some((scheme, rest)) = entered.split_once("://") else { return (entered.into(), None) };
+    let Some((userinfo, hostport)) = rest.rsplit_once('@') else { return (entered.into(), None) };
+    match userinfo.split_once(':') {
+        Some((user, password)) if !password.is_empty() => (format!("{scheme}://{user}@{hostport}"), Some(password)),
+        _ => (entered.into(), None),
+    }
+}
+
+/// scheme://[user@]host:port -> (scheme://host:port, host, user). Only schemes Chromium's --proxy-server
+/// takes, a username only for plain HTTP proxies (logged in to by proxy_relay), and nothing
+/// that could add more switches or proxy rules.
+fn parse_proxy(line: &str) -> Option<(String, String, Option<String>)> {
+    let (scheme, rest) = line.split_once("://")?;
+    let (user, hostport) = match rest.rsplit_once('@') {
+        Some((user, hostport)) => (Some(user), hostport),
+        None => (None, rest),
+    };
+    let (host, port) = hostport.rsplit_once(':')?;
+    let user_ok = user.is_none_or(|u| {
+        scheme == "http" && !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || "._-~%+!$".contains(c))
+    });
+    let ok = matches!(scheme, "http" | "https" | "socks4" | "socks5")
+        && user_ok
         && !host.is_empty()
         && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'))
-        && port.parse::<u16>().is_ok_and(|p| p > 0)
+        && port.parse::<u16>().is_ok_and(|p| p > 0);
+    ok.then(|| (format!("{scheme}://{hostport}"), host.trim_matches(['[', ']']).to_string(), user.map(String::from)))
+}
+
+#[cfg(test)]
+fn valid_proxy(line: &str) -> bool {
+    parse_proxy(line).is_some()
 }
 
 #[cfg(test)]
@@ -167,10 +252,20 @@ fn only_plain_proxies_are_accepted() {
     for ok in ["socks5://127.0.0.1:9050", "http://proxy.example.com:8080", "https://[::1]:443", "socks4://a-b.c:1080"] {
         assert!(valid_proxy(ok), "{ok}");
     }
-    for bad in ["127.0.0.1:9050", "ftp://x:21", "http://user:pw@x:80", "http://x", "http://x:0", "http://x:80 --flag",
+    for bad in ["127.0.0.1:9050", "ftp://x:21", "socks5://u@x:1080", "http://u:pw@x:80", "http://x", "http://x:0", "http://x:80 --flag",
         "http://x:80;direct://", "socks5://x:99999", ""] {
         assert!(!valid_proxy(bad), "{bad}");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_passwords_are_split_off() {
+    assert_eq!(split_password("http://me:p@ss:w@proxy.io:8080"), ("http://me@proxy.io:8080".into(), Some("p@ss:w")));
+    assert_eq!(split_password("http://me@proxy.io:8080"), ("http://me@proxy.io:8080".into(), None));
+    assert_eq!(parse_proxy("http://me@[::1]:8080"), Some(("http://[::1]:8080".into(), "::1".into(), Some("me".into()))));
+    assert!(parse_proxy("https://me@proxy.io:443").is_none() && parse_proxy("socks5://me@proxy.io:1080").is_none());
+    assert!(valid_proxy("http://me@proxy.io:8080"));
 }
 
 #[cfg(test)]

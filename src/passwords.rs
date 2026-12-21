@@ -142,6 +142,19 @@ pub fn never_list() -> Vec<String> {
     with(|v| v.never.clone())
 }
 
+/// Other secrets Onyx keeps the same way (proxy passwords). `id` must not be a login's id.
+pub fn protect_secret(id: u64, secret: &str) -> Result<String, String> {
+    system::protect(id, secret)
+}
+
+pub fn unprotect_secret(id: u64, protected: &str) -> Option<String> {
+    system::unprotect(id, protected)
+}
+
+pub fn forget_secret(id: u64) {
+    system::forget(id);
+}
+
 #[cfg(target_os = "windows")]
 mod system {
     use base64::{Engine as _, prelude::BASE64_STANDARD};

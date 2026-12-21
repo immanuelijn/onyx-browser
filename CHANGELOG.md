@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Proxies with a login.** Settings → Instances takes `http://user:password@host:port`. The password goes into your system keyring (Windows DPAPI, macOS Keychain, the Linux keyring), never into Onyx's files, and the instance logs in to the proxy for every request, background ones included. Only `http://` proxies can take a login.
+- **GIF wallpapers.** The new tab page takes a GIF (up to 50 MB) and keeps it moving. With Reduced animations it shows the first frame.
+
 ## 1.1.3
 
 - **Instances.** Ctrl+Alt+Q (or Settings → Instances) opens another Onyx window with its own logins, cookies, history and passwords. List proxies in Settings → Instances (`socks5://127.0.0.1:9050` for Tor, or `http://host:port`) and each instance browses through its own proxy, so sites see a different IP address. WebRTC can't go around it. Without proxies an instance is separate but shares your IP address. Proxies that need a username and password aren't supported yet.

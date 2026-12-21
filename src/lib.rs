@@ -8,6 +8,7 @@ mod google;
 mod menus;
 mod migrate;
 mod passwords;
+mod proxy_relay;
 mod renderer;
 pub mod shields;
 mod store;

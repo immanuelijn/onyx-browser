@@ -198,7 +198,7 @@ window.onyxReceive = (kind, data) => {
   if (kind === 'passwords') { vault = data; renderPasswords(); }
   if (kind === 'proxies') {
     $('proxies').value = data.proxies.join('\n');
-    $('proxyStatus').textContent = data.bad.length ? `Not saved, not a proxy: ${data.bad.join(', ')}`
+    $('proxyStatus').textContent = data.bad.length ? `Not saved: ${data.bad.join(', ')}`
       : data.proxies.length ? `${data.proxies.length} saved. New instances use them; open ones keep theirs.` : 'No proxies: instances share your IP address.';
   }
   if (kind === 'password') {

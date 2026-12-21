@@ -28,7 +28,11 @@ fn path(name: &str) -> PathBuf {
 }
 
 pub fn load<T: DeserializeOwned>(name: &str) -> Option<T> {
-    serde_json::from_slice(&std::fs::read(path(name)).ok()?).ok()
+    load_from(&path(name))
+}
+
+pub fn load_from<T: DeserializeOwned>(file: &std::path::Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
 }
 
 enum Write {
@@ -60,8 +64,14 @@ fn writer() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Write>> {
 }
 
 pub fn save<T: Serialize>(name: &str, value: &T) {
+    save_to(&path(name), value);
+}
+
+pub fn save_to<T: Serialize>(file: &std::path::Path, value: &T) {
     let Ok(json) = serde_json::to_vec(value) else { return };
-    let job = Write::File(path(name), path(&format!("{name}.tmp")), json);
+    let mut temp = file.as_os_str().to_owned();
+    temp.push(".tmp");
+    let job = Write::File(file.to_path_buf(), temp.into(), json);
     let _ = writer().lock().map(|w| w.send(job));
 }
 

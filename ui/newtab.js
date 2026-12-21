@@ -17,13 +17,55 @@ function tick() {
   $('greeting').textContent = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-// ---------- Wallpaper: a wave theme, or the user's own photo (kept on this device) ----------
+// ---------- Wallpaper: a wave theme, or the user's own photo or GIF (kept on this device) ----------
 const bg = $('bg');
+// A GIF is kept whole in IndexedDB (local storage holds about 5 MB, and re-encoding would stop it moving);
+// local storage then just says 'gif'.
+const gifStore = (mode, use) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('onyx-wallpaper', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('files');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const tx = open.result.transaction('files', mode);
+    const req = use(tx.objectStore('files'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = () => reject(tx.error);
+  };
+});
+let gifUrl = null; // object URL of the GIF (or of its first frame, with Reduced animations)
+async function gifBackground(still) {
+  if (gifUrl?.still !== still) {
+    const blob = await gifStore('readonly', (files) => files.get('gif'));
+    if (!blob) return '';
+    let url = URL.createObjectURL(blob);
+    if (still) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      url = canvas.toDataURL('image/jpeg', 0.9);
+    }
+    if (gifUrl?.url.startsWith('blob:')) URL.revokeObjectURL(gifUrl.url);
+    gifUrl = { url, still };
+  }
+  return gifUrl.url;
+}
+function setBackground(value) {
+  if (value) localStorage.setItem('onyx-background', value);
+  else localStorage.removeItem('onyx-background');
+  if (value !== 'gif') gifStore('readwrite', (files) => files.delete('gif')).catch(() => {});
+  applyBackground();
+}
 function applyBackground() {
   const prefs = loadPrefs();
   const photo = PRIVATE ? null : localStorage.getItem('onyx-background');
   const theme = PRIVATE ? 'orchid' : localStorage.getItem('onyx-theme') || DEFAULT_THEME;
-  if (photo) {
+  if (photo === 'gif') {
+    gifBackground(!!prefs.reduceMotion).then((url) => { bg.style.backgroundImage = url ? `url("${url}")` : ''; }, () => {});
+    document.documentElement.classList.remove('light');
+  } else if (photo) {
     bg.style.backgroundImage = `url("${photo}")`;
     document.documentElement.classList.remove('light');
   } else {
@@ -45,8 +87,7 @@ for (const [key, theme] of Object.entries(THEMES)) {
   swatch.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(waveSvg(key))}")`;
   swatch.onclick = () => {
     localStorage.setItem('onyx-theme', key);
-    localStorage.removeItem('onyx-background');
-    applyBackground();
+    setBackground(null);
   };
   $('swatches').append(swatch);
 }
@@ -83,10 +124,16 @@ $('dim').oninput = () => { setPref('dim', Number($('dim').value)); applyBackgrou
 $('blur').oninput = () => { setPref('blur', Number($('blur').value)); applyBackground(); };
 
 $('photo').onclick = () => $('file').click();
-$('nophoto').onclick = () => { localStorage.removeItem('onyx-background'); applyBackground(); };
+$('nophoto').onclick = () => setBackground(null);
 $('file').onchange = () => {
   const picked = $('file').files[0];
   if (!picked || !picked.type.startsWith('image/')) return;
+  if (picked.type === 'image/gif') {
+    if (picked.size > 50e6) { alert('That GIF is too large (over 50 MB).'); return; }
+    gifStore('readwrite', (files) => files.put(picked, 'gif'))
+      .then(() => { gifUrl = null; setBackground('gif'); }, () => alert('Onyx couldn\'t save that GIF.'));
+    return;
+  }
   // Shrink big photos so they fit in local storage (about 5 MB).
   const img = new Image();
   img.onload = () => {
@@ -96,8 +143,7 @@ $('file').onchange = () => {
     canvas.height = img.height * scale;
     canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
     try {
-      localStorage.setItem('onyx-background', canvas.toDataURL('image/jpeg', 0.85));
-      applyBackground();
+      setBackground(canvas.toDataURL('image/jpeg', 0.85));
     } catch {
       alert('That photo is too large. Try a smaller one.');
     }

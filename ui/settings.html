@@ -152,7 +152,7 @@
         <h2><i data-icon="globe"></i>Instances</h2>
         <div class="card glass">
           <div class="option"><span>Open a new instance<span class="desc">Ctrl+Alt+Q opens another Onyx window with its own logins, cookies, history and passwords. Without proxies it uses your normal internet connection, so sites see the same IP address.</span></span><button class="btn" id="newInstance">Open</button></div>
-          <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor) or <b>http://proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Proxies that need a username and password aren't supported.</span></span></div>
+          <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor), <b>http://proxy.example.com:8080</b> or, with a login, <b>http://user:password@proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Passwords are kept in your system keyring, not in Onyx's files; only http:// proxies can take one.</span></span></div>
           <textarea id="proxies" spellcheck="false" placeholder="socks5://127.0.0.1:9050"></textarea>
           <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="saveProxies">Save</button></div>
         </div>
