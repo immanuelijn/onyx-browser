@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.4
 
 - **Proxies with a login.** Settings → Instances takes `http://user:password@host:port`. The password goes into your system keyring (Windows DPAPI, macOS Keychain, the Linux keyring), never into Onyx's files, and the instance logs in to the proxy for every request, background ones included. Only `http://` proxies can take a login.
 - **GIF wallpapers.** The new tab page takes a GIF (up to 50 MB) and keeps it moving. With Reduced animations it shows the first frame.
