@@ -36,6 +36,9 @@
   .login .secret { color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
   .login .actions { display: flex; gap: 6px; }
   .login .actions .btn { padding: 5px 9px; }
+  #proxies { display: block; width: calc(100% - 36px); min-height: 84px; margin: 0 18px; border: 0; border-radius: 4px; padding: 8px 12px; font: 13px ui-monospace, Consolas, monospace; color: var(--text); background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--glass-line); resize: vertical; }
+  #proxies:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+  #proxyStatus { flex: 1; align-self: center; }
 </style>
 </head>
 <body>
@@ -50,6 +53,7 @@
     <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
     <a href="#sidebar"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>Sidebar</a>
     <a href="#privacy"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>Privacy and data</a>
+    <a href="#instances"><svg viewBox="0 0 16 16"><rect x="2" y="4" width="9" height="8" rx="1.5"/><path d="M5 4V2.5h9v8h-3"/></svg>Instances</a>
     <a href="#keys"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.5M6.5 7h.5M9 7h.5M11.5 7h.5M5 9.5h6"/></svg>Shortcuts</a>
     <a href="#about"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01"/></svg>About Onyx</a>
     <a href="library.html#history" style="margin-top:12px"><svg viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM6 2.5v11"/></svg>Library</a>
@@ -141,6 +145,16 @@
           <div class="option"><span>Third-party cookies<span class="desc">Always blocked. Sites' own cookies (your logins) keep working.</span></span><span class="desc">On</span></div>
           <div class="option"><span>Hide your local network address<span class="desc">WebRTC can't reveal your computer's address on your home network.</span></span><span class="desc">On</span></div>
           <div class="option"><span>Fake-site warnings<span class="desc">Warns before opening look-alikes of popular sites, like paypa1.com.</span></span><span class="desc">On</span></div>
+        </div>
+      </section>
+
+      <section id="instances">
+        <h2><i data-icon="globe"></i>Instances</h2>
+        <div class="card glass">
+          <div class="option"><span>Open a new instance<span class="desc">Ctrl+Alt+Q opens another Onyx window with its own logins, cookies, history and passwords. Without proxies it uses your normal internet connection, so sites see the same IP address.</span></span><button class="btn" id="newInstance">Open</button></div>
+          <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor) or <b>http://proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Proxies that need a username and password aren't supported.</span></span></div>
+          <textarea id="proxies" spellcheck="false" placeholder="socks5://127.0.0.1:9050"></textarea>
+          <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="saveProxies">Save</button></div>
         </div>
       </section>
 

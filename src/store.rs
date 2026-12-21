@@ -31,12 +31,45 @@ pub fn load<T: DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_slice(&std::fs::read(path(name)).ok()?).ok()
 }
 
-/// Writes to a temporary file first, so a crash mid-write can't leave a broken file.
+enum Write {
+    File(PathBuf, PathBuf, Vec<u8>),
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+
+/// One writer thread, so disk writes never stall the UI thread (it routes input and scrolling),
+/// and writes of the same file still land in order.
+fn writer() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Write>> {
+    static WRITER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Write>>> = std::sync::OnceLock::new();
+    WRITER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for job in rx {
+                match job {
+                    // A temporary file first, so a crash mid-write can't leave a broken file.
+                    Write::File(target, temp, json) => {
+                        if let Err(e) = std::fs::write(&temp, json).and_then(|_| std::fs::rename(&temp, &target)) {
+                            eprintln!("Onyx: could not save {}: {e}", target.display());
+                        }
+                    }
+                    Write::Flush(done) => drop(done.send(())),
+                }
+            }
+        });
+        std::sync::Mutex::new(tx)
+    })
+}
+
 pub fn save<T: Serialize>(name: &str, value: &T) {
     let Ok(json) = serde_json::to_vec(value) else { return };
-    let (target, temp) = (path(name), path(&format!("{name}.tmp")));
-    if let Err(e) = std::fs::write(&temp, json).and_then(|_| std::fs::rename(&temp, &target)) {
-        eprintln!("Onyx: could not save {name}: {e}");
+    let job = Write::File(path(name), path(&format!("{name}.tmp")), json);
+    let _ = writer().lock().map(|w| w.send(job));
+}
+
+/// Waits until every save so far is on disk (before quitting).
+pub fn flush() {
+    let (done, wait) = std::sync::mpsc::sync_channel(0);
+    if writer().lock().is_ok_and(|w| w.send(Write::Flush(done)).is_ok()) {
+        let _ = wait.recv();
     }
 }
 

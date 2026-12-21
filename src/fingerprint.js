@@ -46,10 +46,13 @@
 
   // ---------- Canvas: flip the lowest bit of a few pixels' colors ----------
   /** RGBA pixels: about one in 16 gets one color off by one. Same picture, same result. */
+  // One pixel in each block of 16 (same density as before, a sixteenth of the hashing: games and editors read canvases every frame).
   function farblePixels(data) {
-    for (let i = 0; i < data.length; i += 4) {
-      const h = hash(i >>> 2);
-      if ((h & 15) === 0) data[i + ((h >>> 4) % 3)] ^= 1;
+    const pixels = data.length >>> 2;
+    for (let block = 0; block < pixels; block += 16) {
+      const h = hash(block);
+      const pixel = block + (h & 15);
+      if (pixel < pixels) data[pixel * 4 + ((h >>> 4) % 3)] ^= 1;
     }
   }
   const realGetImageData = CanvasRenderingContext2D.prototype.getImageData;

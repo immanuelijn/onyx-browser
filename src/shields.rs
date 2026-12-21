@@ -370,8 +370,11 @@ const collect = (el) => {
   if (el.id && !seenIds.has(el.id)) { seenIds.add(el.id); newIds.push(el.id); }
   for (const c of el.classList || []) if (!seenClasses.has(c)) { seenClasses.add(c); newClasses.push(c); }
 };
+let pending = [];
 const flush = () => {
   timer = 0;
+  for (const root of pending) if (root.isConnected) scan(root);
+  pending = [];
   if (!newClasses.length && !newIds.length) return;
   console.log(prefix + JSON.stringify({ c: newClasses.slice(0, 3000), i: newIds.slice(0, 3000) }));
   newClasses = []; newIds = [];
@@ -380,12 +383,15 @@ const scan = (root) => {
   if (root.nodeType !== 1) return;
   collect(root);
   for (const el of root.querySelectorAll('[class],[id]')) collect(el);
-  if (!timer) timer = setTimeout(flush, 120);
 };
+const later = () => { if (!timer) timer = setTimeout(flush, 120); };
 const start = () => {
   scan(document.documentElement);
+  later();
+  // Scan in batches, not on every change: pages that rebuild the DOM a lot stay smooth.
   new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) scan(n);
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) pending.push(n);
+    later();
   }).observe(document.documentElement, { childList: true, subtree: true });
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });

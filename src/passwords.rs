@@ -309,6 +309,7 @@ mod tests {
         assert_eq!(logins.len(), 1);
         assert_eq!(password(logins[0].id).as_deref(), Some("two"));
         assert!(logins_for("https://evil.com").is_empty());
+        store::flush();
         let file = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(!file.contains("two"), "passwords are never written in plain text");
         set_never("https://other.com", true);

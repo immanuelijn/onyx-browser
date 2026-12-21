@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Instances.** Ctrl+Alt+Q (or Settings → Instances) opens another Onyx window with its own logins, cookies, history and passwords. List proxies in Settings → Instances (`socks5://127.0.0.1:9050` for Tor, or `http://host:port`) and each instance browses through its own proxy, so sites see a different IP address. WebRTC can't go around it. Without proxies an instance is separate but shares your IP address. Proxies that need a username and password aren't supported yet.
+- **Smoother.** Onyx's own files (history, site icons, open tabs) are written to disk off the thread that handles input and scrolling. Canvas fingerprint protection does a sixteenth of the work on every read, and the ad hider looks at page changes in batches.
+
 ## 1.1.2
 
 **Fixed**

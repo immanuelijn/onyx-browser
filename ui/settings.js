@@ -13,7 +13,7 @@ const ENGINE_NOTES = {
 };
 
 const KEYS = [
-  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
+  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['New instance (own logins, own proxy)', 'Ctrl+Alt+Q'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
   ['Next / previous tab', 'Ctrl+Tab', 'Ctrl+Shift+Tab'], ['Go to tab 1–8 / last tab', 'Ctrl+1…8', 'Ctrl+9'],
   ['Address bar', 'Ctrl+L', 'Alt+D'], ['Find on page', 'Ctrl+F'], ['Next / previous match', 'F3', 'Shift+F3'],
   ['Bookmark page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Bookmarks', 'Ctrl+Shift+O'], ['Downloads', 'Ctrl+J'],
@@ -108,6 +108,8 @@ $('clearHistory').onclick = () => { if (confirm('Clear all browsing history? Thi
 $('clearData').onclick = () => { if (confirm('Clear all cookies and cached files? You will be signed out of websites.')) onyxSend('clear-site-data'); };
 $('openNewTab').onclick = () => onyxSend('new');
 $('makeDefault').onclick = () => onyxSend('set-default');
+$('newInstance').onclick = () => onyxSend('new-instance');
+$('saveProxies').onclick = () => onyxSend('set-proxies', $('proxies').value);
 // shortcut: macOS isn't supported yet (default_browser.rs).
 $('defaultRow').hidden = navigator.userAgent.includes('Mac');
 
@@ -194,6 +196,11 @@ $('checkUpdate').onclick = () => current && showUpdate(true);
 window.onyxReceive = (kind, data) => {
   if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
+  if (kind === 'proxies') {
+    $('proxies').value = data.proxies.join('\n');
+    $('proxyStatus').textContent = data.bad.length ? `Not saved, not a proxy: ${data.bad.join(', ')}`
+      : data.proxies.length ? `${data.proxies.length} saved. New instances use them; open ones keep theirs.` : 'No proxies: instances share your IP address.';
+  }
   if (kind === 'password') {
     if (data.password == null) { alert('Onyx couldn\'t unlock this password.'); return; }
     if (wantCopy === data.id) {
@@ -224,4 +231,5 @@ addEventListener('storage', render);
 render();
 onyxSend('data', 'about');
 onyxSend('data', 'passwords');
+onyxSend('data', 'proxies');
 document.querySelector('[data-pref="updates"]').addEventListener('change', () => current && showUpdate(false));

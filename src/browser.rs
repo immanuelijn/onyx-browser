@@ -517,7 +517,7 @@ pub fn open_window() {
 /// Called once the main window exists: lay out toolbar + tab area. Tabs open once the toolbar
 /// has sent the user's preferences (see "ready").
 pub fn build_window(window: &Window) {
-    window.set_title(Some(&CefString::from("Onyx")));
+    window.set_title(Some(&CefString::from(crate::app::window_title().as_str())));
     if let (Ok(png), Some(mut icon)) = (std::fs::read(app::ui_dir().join("icon.png")), image_create()) {
         icon.add_png(1.0, Some(&png));
         window.set_window_app_icon(Some(&mut icon));
@@ -1108,6 +1108,13 @@ fn toggle_panel(target: &str) {
 
 /// First tabs: the last session, or a new tab page.
 fn open_startup_tabs() {
+    if let Some((n, proxy)) = crate::app::instance() {
+        let message = match proxy {
+            Some(proxy) => format!("Instance {n} · through {proxy}"),
+            None => format!("Instance {n} · own logins and cookies, same IP address"),
+        };
+        client::ui_task_later(1500, move || toast(&message));
+    }
     let session: Option<Session> = if with(|s| s.startup == "restore") { store::load("session.json") } else { None };
     match session.filter(|s| !s.tabs.is_empty()) {
         Some(session) => {
@@ -1710,6 +1717,7 @@ fn page_data(kind: &str, arg: &str) -> Value {
                 "total": d.total, "done": d.done, "canceled": d.canceled, "time": d.time,
             })).collect::<Vec<_>>())
         }),
+        "proxies" => json!({"proxies": crate::app::proxy_list(), "bad": []}),
         "stats" => {
             store::save_stats();
             json!({ "blocked": shields::TOTAL_BLOCKED.load(std::sync::atomic::Ordering::Relaxed) })
@@ -1741,6 +1749,17 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "prefs" => apply_prefs(arg),
+        "new-instance" => toast(&match crate::app::open_instance() {
+            Ok(()) if crate::app::proxy_list().is_empty() => "New instance: own logins and cookies, same IP address (add proxies in Settings → Instances)".into(),
+            Ok(()) => "New instance opened on its own proxy".into(),
+            Err(e) => format!("Couldn't open a new instance: {e}"),
+        }),
+        "set-proxies" => {
+            if let Some(source) = source {
+                let bad = crate::app::set_proxy_list(arg);
+                reply(&source, "proxies", json!({"proxies": crate::app::proxy_list(), "bad": bad}));
+            }
+        }
         "set-default" => {
             std::thread::spawn(|| {
                 let message = crate::default_browser::make_default().map_or_else(|e| e, String::from);

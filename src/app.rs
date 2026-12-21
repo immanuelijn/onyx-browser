@@ -16,6 +16,9 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
         return code;
     }
 
+    if cmd_line.has_switch(Some(&CefString::from(INSTANCE_SWITCH))) == 1 && claim_instance().is_none() {
+        return 1;
+    }
     migrate_old_profile();
     let profile = CefString::from(profile_dir().to_string_lossy().as_ref());
     let settings = Settings {
@@ -39,6 +42,7 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
     std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
     run_message_loop();
     store::save_stats();
+    store::flush();
     shutdown();
     0
 }
@@ -56,21 +60,117 @@ fn migrate_old_profile() {
 
 /// Logins, cookies, cache: %LOCALAPPDATA%\Onyx\profile on Windows,
 /// ~/Library/Application Support/Onyx/profile on macOS, ~/.local/share/Onyx/profile on Linux.
+/// Ctrl+Alt+Q instances each get Onyx/instances/<n>/profile.
 pub fn profile_dir() -> PathBuf {
     #[cfg(test)]
     if let Some(dir) = TEST_PROFILE.lock().unwrap().clone() {
         return dir;
     }
+    match INSTANCE.get() {
+        Some((n, ..)) => onyx_dir().join("instances").join(n.to_string()).join("profile"),
+        None => onyx_dir().join("profile"),
+    }
+}
+
+fn onyx_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join("Library/Application Support/Onyx/profile");
+        return PathBuf::from(home).join("Library/Application Support/Onyx");
     }
     let base = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("XDG_DATA_HOME"))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(std::env::temp_dir);
-    base.join("Onyx").join("profile")
+    base.join("Onyx")
+}
+
+// ---------- Instances (Ctrl+Alt+Q) ----------
+
+const INSTANCE_SWITCH: &str = "onyx-instance";
+
+/// This process's instance: its number, the lock that keeps the number taken while it runs, and its proxy.
+static INSTANCE: std::sync::OnceLock<(u32, std::fs::File, Option<String>)> = std::sync::OnceLock::new();
+
+/// Takes the lowest free instance number (a number frees up when its window closes, even after a crash).
+fn claim_instance() -> Option<()> {
+    let dir = onyx_dir().join("instances");
+    for n in 1..=99u32 {
+        let lock_path = dir.join(n.to_string()).join("instance.lock");
+        std::fs::create_dir_all(lock_path.parent()?).ok()?;
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).ok()?;
+        if lock.try_lock().is_ok() {
+            let proxies = proxy_list();
+            let proxy = (!proxies.is_empty()).then(|| proxies[(n as usize - 1) % proxies.len()].clone());
+            return INSTANCE.set((n, lock, proxy)).ok();
+        }
+    }
+    None
+}
+
+/// The instance number (None in the main window) and its proxy.
+pub fn instance() -> Option<(u32, Option<&'static str>)> {
+    INSTANCE.get().map(|(n, _, proxy)| (*n, proxy.as_deref()))
+}
+
+pub fn window_title() -> String {
+    match instance() {
+        Some((n, _)) => format!("Onyx — Instance {n}"),
+        None => "Onyx".into(),
+    }
+}
+
+/// Starts another Onyx: a separate window with its own logins, cookies and history.
+pub fn open_instance() -> std::io::Result<()> {
+    // Keep the switches Onyx was started with (not its links, nor a debugging port the new one can't share).
+    let switches = std::env::args().skip(1).filter(|a| {
+        a.starts_with("--") && !a.starts_with("--remote-debugging") && !a.starts_with(&format!("--{INSTANCE_SWITCH}"))
+    });
+    std::process::Command::new(std::env::current_exe()?).args(switches).arg(format!("--{INSTANCE_SWITCH}")).spawn().map(drop)
+}
+
+/// The proxies instances use, one per line in Onyx/proxies.txt (shared by every instance).
+pub fn proxy_list() -> Vec<String> {
+    std::fs::read_to_string(onyx_dir().join("proxies.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| valid_proxy(line.trim()).then(|| line.trim().to_string()))
+        .collect()
+}
+
+/// Saves the proxy list; returns the lines that aren't proxies Chromium can use.
+pub fn set_proxy_list(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let bad = lines.iter().filter(|l| !valid_proxy(l)).map(|l| l.to_string()).collect();
+    let good: Vec<&str> = lines.into_iter().filter(|l| valid_proxy(l)).collect();
+    let path = onyx_dir().join("proxies.txt");
+    if let Err(e) = std::fs::create_dir_all(onyx_dir()).and_then(|_| std::fs::write(path, good.join("\n"))) {
+        eprintln!("Onyx: could not save the proxies: {e}");
+    }
+    bad
+}
+
+/// scheme://host:port, with a scheme Chromium's --proxy-server takes. No user:password (Chromium
+/// can't take them on the command line) and nothing that could add more switches or rules.
+fn valid_proxy(line: &str) -> bool {
+    let Some((scheme, rest)) = line.split_once("://") else { return false };
+    let Some((host, port)) = rest.rsplit_once(':') else { return false };
+    matches!(scheme, "http" | "https" | "socks4" | "socks5")
+        && !host.is_empty()
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'))
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+#[cfg(test)]
+#[test]
+fn only_plain_proxies_are_accepted() {
+    for ok in ["socks5://127.0.0.1:9050", "http://proxy.example.com:8080", "https://[::1]:443", "socks4://a-b.c:1080"] {
+        assert!(valid_proxy(ok), "{ok}");
+    }
+    for bad in ["127.0.0.1:9050", "ftp://x:21", "http://user:pw@x:80", "http://x", "http://x:0", "http://x:80 --flag",
+        "http://x:80;direct://", "socks5://x:99999", ""] {
+        assert!(!valid_proxy(bad), "{bad}");
+    }
 }
 
 #[cfg(test)]
@@ -123,13 +223,22 @@ pub fn set_privacy_prefs(context: &RequestContext) {
     // Block third-party cookies; first-party cookies (logins) keep working.
     set("profile.cookie_controls_mode", int(1));
     // Don't reveal the local network address to sites through WebRTC.
-    set("webrtc.ip_handling_policy", text("default_public_interface_only"));
+    // Behind a proxy, WebRTC must not send anything around it (that would show the real IP).
+    let behind_proxy = instance().is_some_and(|(_, proxy)| proxy.is_some());
+    set("webrtc.ip_handling_policy", text(if behind_proxy { "disable_non_proxied_udp" } else { "default_public_interface_only" }));
 }
 
 wrap_app! {
     pub struct OnyxApp;
 
     impl App {
+        /// An instance's proxy, for all of its traffic.
+        fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
+            let is_browser = process_type.is_none_or(|t| t.to_string().is_empty());
+            if let (true, Some(cmd), Some((_, Some(proxy)))) = (is_browser, command_line, instance()) {
+                cmd.append_switch_with_value(Some(&CefString::from("proxy-server")), Some(&CefString::from(proxy)));
+            }
+        }
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(OnyxBrowserProcessHandler::new())
         }

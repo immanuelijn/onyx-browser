@@ -35,6 +35,7 @@ const SHIFT: u32 = 1 << 1;
 const CTRL: u32 = 1 << 2;
 const ALT: u32 = 1 << 3;
 const COMMAND: u32 = 1 << 7; // macOS Cmd
+const ALTGR: u32 = 1 << 12;
 
 /// Runs `f` on the UI thread later; used where CEF forbids re-entrant navigation.
 pub fn ui_task(f: impl FnOnce() + Send + 'static) {
@@ -346,7 +347,8 @@ wrap_keyboard_handler! {
             _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             let Some(event) = event else { return 0 };
-            if event.type_ != KeyEventType::RAWKEYDOWN {
+            // AltGr is Ctrl+Alt on Windows: AltGr+Q types @ on German keyboards, it's no shortcut.
+            if event.type_ != KeyEventType::RAWKEYDOWN || event.modifiers & ALTGR != 0 {
                 return 0;
             }
             let Some(command) = shortcut(modifiers(event.modifiers, event.windows_key_code), event.windows_key_code) else { return 0 };
@@ -412,6 +414,7 @@ fn shortcut(mods: u32, key: i32) -> Option<String> {
     let command = match (mods, key) {
         (CTRL, 0x54) => "new",                                   // Ctrl+T
         (m, 0x4E) if m == CTRL | SHIFT => "private",             // Ctrl+Shift+N
+        (m, 0x51) if m == CTRL | ALT => "new-instance",          // Ctrl+Alt+Q
         (m, 0x54) if m == CTRL | SHIFT => "reopen",              // Ctrl+Shift+T
         (CTRL, 0x57) | (CTRL, 0x73) => "close-active",           // Ctrl+W, Ctrl+F4
         (CTRL, 0x4C) | (ALT, 0x44) | (0, 0x75) => "address",     // Ctrl+L, Alt+D, F6
@@ -1059,7 +1062,7 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
             let Some(window) = window else { return };
-            window.set_title(Some(&CefString::from(if self.devtools { "Onyx DevTools" } else { "Onyx" })));
+            window.set_title(Some(&CefString::from(if self.devtools { "Onyx DevTools".to_string() } else { crate::app::window_title() }.as_str())));
             window.add_child_view(Some(&mut View::from(&self.view)));
             window.show();
         }
