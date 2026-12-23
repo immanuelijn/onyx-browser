@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **Site permission prompts.** A site asking for notifications, your location, the camera, the microphone or the clipboard now gets an Allow / Block question. Before, the request hung forever. Onyx remembers the answer per site (never from private tabs); Settings → Privacy and data lists them with a Forget button.
+- **Export bookmarks.** The Bookmarks page saves the standard HTML file every browser can import.
+
+**Fixed**
+- **Windows updates no longer close a running Onyx.** The silent updater ended every Onyx process, including an instance still in use, and could cut off the last save. It now waits for Onyx to close and only the main Onyx updates.
+- **A failed install keeps the old version.** Setup unpacks next to the old Onyx and swaps at the end, and can't be closed halfway.
+- Canvas fingerprint protection: reading the canvas in small pieces no longer reveals the real pixels, and frames nested inside blank or `data:` frames are protected too.
+- "Save password?" is offered only for a password you typed, and a page can't swap the login while the question is showing.
+- Browser import copies files inside Onyx's own folder instead of the shared temp folder.
+- "New instance" no longer crashes Onyx when it was started with an oddly encoded file name.
+- Other open new-tab pages follow a changed GIF or video wallpaper.
+- The Linux installer refuses to replace Onyx while it is running.
+
 ## 1.1.5
 
 **New**

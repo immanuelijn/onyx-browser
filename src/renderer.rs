@@ -228,11 +228,22 @@ wrap_render_process_handler! {
             let config = CONFIG.lock().ok().and_then(|c| c.as_ref().map(|(c, _)| c.clone())).unwrap_or_else(shields::config);
             // about:blank, srcdoc and data: frames run as the page that made them; a blob: names its page.
             // shortcut: workers (OffscreenCanvas) get no page-start script, CEF has no hook for them.
+            // shortcut: an about:blank popup read by its opener isn't covered, the opener's address isn't known here.
             let blob_page = url.strip_prefix("blob:").filter(|inner| is_web(inner));
-            let inherited = !is_web(&url) && blob_page.is_none() && (url.is_empty() || url.starts_with("about:") || url.starts_with("data:"));
+            let inherited = !is_web(&url) && blob_page.is_none() && (url.is_empty() || ["about:", "data:", "blob:"].iter().any(|s| url.starts_with(s)));
             let page_url = if inherited {
-                let parent = frame.parent().or_else(|| browser.as_ref().and_then(|b| b.main_frame()));
-                parent.map(|p| CefString::from(&p.url()).to_string()).unwrap_or_default()
+                // The nearest ancestor that is a web page (frames like these can be nested).
+                let mut ancestor = frame.parent();
+                while let Some(parent) = ancestor.take() {
+                    let parent_url = CefString::from(&parent.url()).to_string();
+                    if is_web(&parent_url) {
+                        ancestor = Some(parent);
+                        break;
+                    }
+                    ancestor = parent.parent();
+                }
+                let page = ancestor.or_else(|| browser.as_ref().and_then(|b| b.main_frame()));
+                page.map(|p| CefString::from(&p.url()).to_string()).unwrap_or_default()
             } else {
                 blob_page.unwrap_or(&url).to_string()
             };

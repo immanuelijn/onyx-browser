@@ -384,7 +384,7 @@ $('force').onclick = () => start(mode + '-closing-onyx');
 $('retry').onclick = () => start(mode);
 $('back').onclick = () => show('welcome');
 $('open').onclick = () => send('open');
-for (const id of ['close', 'finish', 'quit']) $(id).onclick = () => send('close');
+for (const id of ['close', 'finish', 'quit']) $(id).onclick = () => { if (!$('installing').classList.contains('on')) send('close'); }; // not halfway through installing
 $('min').onclick = () => send('min');
 $('bar').addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('button')) send('drag'); });
 addEventListener('keydown', (e) => {

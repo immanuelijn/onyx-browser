@@ -32,7 +32,17 @@ enum Ui {
 /// to finish closing, install in place (keeping data), and don't relaunch — the user reopens. Any
 /// failure leaves the previous version in place.
 fn silent_update() {
-    let _ = install::close_onyx();
+    // Never close Onyx from here: another window or instance may be in use, and the one that
+    // started this is still saving. If it's still running after a minute, update another time.
+    for _ in 0..240 {
+        if !install::onyx_running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    if install::onyx_running() {
+        return;
+    }
     if let Err(e) = install::install(&|_, _| {}, false) {
         eprintln!("Onyx silent update failed: {e}");
         std::process::exit(1);

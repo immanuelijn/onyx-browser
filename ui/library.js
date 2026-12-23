@@ -82,6 +82,7 @@ function render() {
   list.replaceChildren();
   $('heading').textContent = { history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads' }[view];
   $('clear').hidden = view !== 'history';
+  $('export').hidden = view !== 'bookmarks' || !loadBookmarks().length;
   for (const a of document.querySelectorAll('nav a[data-view]')) a.classList.toggle('on', a.dataset.view === view);
   let card = null;
   let shown = 0;
@@ -160,6 +161,15 @@ function show() {
 addEventListener('hashchange', show);
 addEventListener('storage', (e) => { if (e.key === 'onyx-bookmarks' && view === 'bookmarks') render(); });
 $('filter').oninput = render;
+// Bookmarks as the HTML file every browser can import: a backup, or the way out of Onyx.
+$('export').onclick = () => {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const rows = loadBookmarks().map((b) => `    <DT><A HREF="${esc(b.url)}">${esc(b.title || b.url)}</A>`).join('\n');
+  const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${rows}\n</DL><p>\n`;
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([html], { type: 'text/html' })), download: 'onyx-bookmarks.html' });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
 $('clear').onclick = () => {
   if (!confirm('Clear all browsing history? This can\'t be undone.')) return;
   onyxSend('history-clear');

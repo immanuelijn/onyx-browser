@@ -18,6 +18,11 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
+if pgrep -f "$dest/onyx" >/dev/null 2>&1; then
+  echo "Onyx is running. Close it first, then run this again." >&2
+  exit 1
+fi
+
 # Copy first, then swap, so a failed copy never leaves a half-installed Onyx.
 rm -rf "$dest.new"
 cp -r "$here/onyx" "$dest.new"

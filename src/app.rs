@@ -143,7 +143,8 @@ pub fn window_title() -> String {
 /// Starts another Onyx: a separate window with its own logins, cookies and history.
 pub fn open_instance(link: Option<&str>) -> std::io::Result<()> {
     // Keep the switches Onyx was started with (not its links, nor a debugging port the new one can't share).
-    let switches = std::env::args().skip(1).filter(|a| {
+    let switches = std::env::args_os().skip(1).filter(|a| {
+        let a = a.to_string_lossy(); // args() would panic on a file name that isn't UTF-8
         // --single-argument (Windows link launches) would swallow the instance switch as a link.
         a.starts_with("--") && !a.starts_with("--remote-debugging") && a != "--single-argument" && !a.starts_with(&format!("--{INSTANCE_SWITCH}"))
     });

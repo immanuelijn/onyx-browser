@@ -23,6 +23,10 @@
     const i = e.target;
     if (i instanceof HTMLInputElement && TEXT.test(i.type) && i.value && /user|login|mail|account|ident|name|phone/i.test(`${i.name} ${i.id} ${i.autocomplete}`)) typedUser = i.value;
   }, true);
+  // Password fields the user typed or pasted into. A page can submit a form by script with any
+  // values it likes; only a password the user entered is offered for saving.
+  const typed = new WeakSet();
+  addEventListener('input', (e) => { if (e.isTrusted && e.target instanceof HTMLInputElement && e.target.type === 'password') typed.add(e.target); }, true);
   const usernameFor = (pw) => {
     let user = '';
     for (const i of scope(pw).querySelectorAll('input')) {
@@ -38,6 +42,7 @@
     const fields = passwordsIn(root);
     if (!fields.length) return;
     const pw = fields[fields.length - 1]; // sign-up and change forms: the last field is the new password
+    if (!typed.has(pw)) return;
     const user = usernameFor(pw);
     if (`${user}\n${pw.value}` === last) return;
     last = `${user}\n${pw.value}`;

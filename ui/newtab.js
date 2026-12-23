@@ -60,7 +60,7 @@ async function gifBackground(still) {
 function setBackground(value) {
   if (value) localStorage.setItem('onyx-background', value);
   else localStorage.removeItem('onyx-background');
-  if (value !== 'gif' && value !== 'video') gifStore('readwrite', (files) => files.delete('gif')).catch(() => {});
+  if (!/^(gif|video)\b/.test(value || '')) gifStore('readwrite', (files) => files.delete('gif')).catch(() => {});
   applyBackground();
 }
 function applyBackground() {
@@ -68,8 +68,9 @@ function applyBackground() {
   const photo = PRIVATE ? null : localStorage.getItem('onyx-background');
   const theme = PRIVATE ? 'orchid' : localStorage.getItem('onyx-theme') || DEFAULT_THEME;
   const video = $('bgVideo');
-  if (photo !== 'video') { video.hidden = true; video.pause(); }
-  if (photo === 'video') {
+  const moving = /^(gif|video)\b/.exec(photo || '')?.[1];
+  if (moving !== 'video') { video.hidden = true; video.pause(); }
+  if (moving === 'video') {
     gifBackground(false).then((url) => {
       if (video.src !== url) video.src = url;
       video.hidden = false;
@@ -78,7 +79,7 @@ function applyBackground() {
       if (prefs.reduceMotion) video.pause(); else video.play().catch(() => {});
     }, () => {});
     document.documentElement.classList.remove('light');
-  } else if (photo === 'gif') {
+  } else if (moving === 'gif') {
     gifBackground(!!prefs.reduceMotion).then((url) => { bg.style.backgroundImage = url ? `url("${url}")` : ''; }, () => {});
     document.documentElement.classList.remove('light');
   } else if (photo) {
@@ -149,7 +150,8 @@ $('file').onchange = () => {
   if (moving) {
     if (picked.size > (moving === 'gif' ? 50e6 : 200e6)) { alert(`That ${moving} is too large (over ${moving === 'gif' ? 50 : 200} MB).`); return; }
     const keep = () => gifStore('readwrite', (files) => files.put(picked, 'gif'))
-      .then(() => { gifUrl = null; setBackground(moving); }, () => alert(`Onyx couldn't save that ${moving}.`));
+      // The time in the marker: other open new tabs notice a replaced file.
+      .then(() => { gifUrl = null; setBackground(`${moving}:${Date.now()}`); }, () => alert(`Onyx couldn't save that ${moving}.`));
     if (moving === 'gif') { keep(); return; }
     // Only keep a video Onyx can play (WebM always; MP4 depends on its codec).
     const probe = document.createElement('video');
@@ -346,7 +348,10 @@ function render() {
   if ((prefs.shortcuts === 'top' || prefs.suggestions) && !PRIVATE) onyxSend('data', 'topsites');
   loadIcons();
 }
-addEventListener('storage', render); // changed in another tab or in Settings
+addEventListener('storage', (e) => {
+  if (e.key === 'onyx-background') gifUrl = null; // another tab chose a different wallpaper file
+  render(); // changed in another tab or in Settings
+});
 
 render();
 setInterval(tick, 1000);

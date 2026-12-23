@@ -84,6 +84,8 @@ pub struct State {
     started: bool,
     /// Links from the command line, opened after the startup tabs.
     pub launch_urls: Vec<String>,
+    /// The permission question on screen: site, saved-answer key, from a private tab, how to answer.
+    permission: Option<(String, String, bool, PermissionAnswer)>,
     /// The open dialog's drawing code, replayed if dialog.html wasn't loaded yet when it was sent.
     dialog_code: String,
     search: String,
@@ -396,7 +398,8 @@ wrap_urlrequest_client! {
 /// so it can be applied silently when Onyx next closes. No cookies are sent. A download that doesn't
 /// end at exactly `size` bytes is discarded, so a truncated file is never run.
 fn download_update(version: &str, size: u64, url: &str) {
-    if version.is_empty() || !url.starts_with("https://github.com/immanuelijn/onyx-browser/") || size < 10_000_000 {
+    // Instances leave updating to the main Onyx (one download, one installer run).
+    if version.is_empty() || !url.starts_with("https://github.com/immanuelijn/onyx-browser/") || url.contains("..") || size < 10_000_000 || app::instance().is_some() {
         return;
     }
     let dir = update_dir();
@@ -430,9 +433,13 @@ fn finish_update_download(version: &str, expected: u64) {
     UPDATE_REQUEST.with(|r| *r.borrow_mut() = None);
 }
 
-/// On exit: if a newer update was downloaded, run its installer silently (it waits for Onyx to
-/// close, replaces it in place keeping data, and doesn't relaunch — the user reopens). Applied once.
+/// On exit: if a newer update was downloaded, run its installer silently (it waits up to a minute for
+/// every Onyx to close, never closes one itself, replaces Onyx in place keeping data, and doesn't
+/// relaunch — the user reopens). Applied once.
 pub fn apply_update_on_exit() {
+    if app::instance().is_some() {
+        return;
+    }
     let dir = update_dir();
     let Ok(version) = std::fs::read_to_string(dir.join("ready")) else { return };
     let installer = dir.join("Onyx-Setup.exe");
@@ -687,6 +694,10 @@ pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: 
             if password.is_empty() || private || !with(|s| s.save_passwords) || passwords::never(&origin) {
                 return;
             }
+            // Not while "Save password?" is showing: the login it names must be the one that gets saved.
+            if with(|s| s.dialog_code.starts_with("onyxDialog.savePassword")) {
+                return;
+            }
             let update = match passwords::check(&origin, &username, &password) {
                 passwords::Saved::Same => return,
                 passwords::Saved::Changed => true,
@@ -810,6 +821,93 @@ fn dialog_js(code: &str) {
 
 /// Shows a dialog card of `width` x `height`, centered in the window, drawn by `code` in dialog.html.
 // shortcut: the card doesn't follow window resizes while open; reposition in on_window_bounds_changed if that bothers anyone.
+// ---------- Site permissions ----------
+
+/// How to answer the site once the user has decided.
+pub enum PermissionAnswer {
+    Prompt(PermissionPromptCallback),
+    /// Camera, microphone, screen: answered with the kinds that are allowed.
+    Media(MediaAccessCallback, u32),
+}
+
+impl PermissionAnswer {
+    /// `None`: the question was closed without an answer.
+    fn give(&self, allow: Option<bool>) {
+        match self {
+            Self::Prompt(callback) => callback.cont(match allow {
+                Some(true) => PermissionRequestResult::ACCEPT,
+                Some(false) => PermissionRequestResult::DENY,
+                None => PermissionRequestResult::DISMISS,
+            }),
+            Self::Media(callback, kinds) if allow == Some(true) => callback.cont(*kinds),
+            Self::Media(callback, _) => callback.cancel(),
+        }
+    }
+}
+
+/// What is asked for, in words. Prompt and media requests number their kinds differently.
+fn permission_wants(prompt: bool, kinds: u32) -> Vec<&'static str> {
+    {
+        let names: &[(u32, &str)] = match prompt {
+            true => &[
+                (4, "use your camera"), (2, "move your camera"), (4096, "use your microphone"), (256, "know your location"),
+                (32768, "show notifications"), (16, "read your clipboard"), (8192, "control MIDI devices"),
+                (16384, "download several files"), (128, "see your installed fonts"), (8388608, "manage windows on all your screens"),
+                (2048, "know when you are away from the computer"), (16777216, "edit files on this computer"),
+                (65536, "capture your keyboard"), (131072, "hide and lock your mouse pointer"), (268435456, "use motion sensors"),
+                (67108864 | 33554432 | 134217728, "connect to devices on your local network"),
+            ],
+            false => &[(1, "use your microphone"), (2, "use your camera"), (4 | 8, "share your screen")],
+        };
+        // Anything Onyx has no words for makes the whole request unknown (and refused): never allow more than was shown.
+        if kinds & !names.iter().fold(0, |all, (bit, _)| all | bit) != 0 {
+            return Vec::new();
+        }
+        names.iter().filter(|(bit, _)| kinds & bit != 0).map(|(_, name)| *name).collect()
+    }
+}
+
+/// origin -> ("p4096" or "m3": the kind of request and its kinds) -> allowed.
+type Permissions = std::collections::HashMap<String, std::collections::HashMap<String, bool>>;
+const PERMISSIONS_FILE: &str = "permissions.json";
+
+/// A site asks for something: answer as the user did before for this site, or ask them.
+pub fn ask_permission(origin: String, kinds: u32, private: bool, answer: PermissionAnswer) {
+    let prompt = matches!(answer, PermissionAnswer::Prompt(_));
+    let wants = permission_wants(prompt, kinds);
+    let key = format!("{}{kinds}", if prompt { "p" } else { "m" });
+    let site = origin.trim_end_matches('/').to_string();
+    let saved = store::load::<Permissions>(PERMISSIONS_FILE).and_then(|p| p.get(&site)?.get(&key).copied());
+    // Something Onyx can't describe is refused rather than asked about blindly; one question at a time.
+    if wants.is_empty() || with(|s| s.permission.is_some()) {
+        return answer.give(wants.is_empty().then_some(false));
+    }
+    if let Some(allowed) = saved.filter(|_| !private) {
+        return answer.give(Some(allowed));
+    }
+    show_dialog(440, 220, &format!("onyxDialog.permission({})", json!({ "site": site, "wants": wants })));
+    with(|s| s.permission = Some((site, key, private, answer)));
+}
+
+/// The user's answer; remembered for the site (not from private tabs).
+fn answer_permission(allow: bool) {
+    let Some((site, key, private, answer)) = with(|s| s.permission.take()) else { return };
+    if !private {
+        let mut saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
+        saved.entry(site).or_default().insert(key, allow);
+        store::flush(); // a save still on its way must not be overtaken by this one's read
+        store::save(PERMISSIONS_FILE, &saved);
+    }
+    answer.give(Some(allow));
+    hide_dialog();
+}
+
+pub fn permission_dismissed() {
+    if with(|s| s.permission.is_some()) {
+        hide_dialog();
+    }
+}
+
 fn show_dialog(width: i32, height: i32, code: &str) {
     let (Some(window), Some(dialog), Some(view)) = with(|s| (s.window.clone(), s.dialog.clone(), s.dialog_view.clone())) else { return };
     hide_menu();
@@ -825,6 +923,10 @@ fn show_dialog(width: i32, height: i32, code: &str) {
 }
 
 fn hide_dialog() {
+    // Closed without an answer (Esc, or the page went away): the site may ask again.
+    if let Some((.., answer)) = with(|s| s.permission.take()) {
+        answer.give(None);
+    }
     if let Some(dialog) = with(|s| s.dialog.clone()) {
         dialog.set_visible(0);
     }
@@ -1744,6 +1846,18 @@ fn page_data(kind: &str, arg: &str) -> Value {
                 "total": d.total, "done": d.done, "canceled": d.canceled, "time": d.time,
             })).collect::<Vec<_>>())
         }),
+        "permissions" => {
+            let saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
+            let mut sites: Vec<Value> = saved.iter().map(|(site, kinds)| {
+                let list: Vec<Value> = kinds.iter().map(|(key, allowed)| {
+                    let kinds = key.get(1..).and_then(|k| k.parse().ok()).unwrap_or(0);
+                    json!({ "wants": permission_wants(key.starts_with('p'), kinds), "allowed": allowed })
+                }).collect();
+                json!({ "site": site, "list": list })
+            }).collect();
+            sites.sort_by_key(|s| s["site"].as_str().unwrap_or_default().to_string());
+            json!(sites)
+        }
         "proxies" => json!({"proxies": crate::app::proxy_list(), "bad": []}),
         "stats" => {
             store::save_stats();
@@ -1988,6 +2102,28 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "dialog-close" => hide_dialog(),
+        "permission-allow" => answer_permission(true),
+        "permission-block" => answer_permission(false),
+        "permission-forget" => {
+            let mut saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
+            saved.remove(arg);
+            // Chromium keeps its own copy of each answer: reset those too, or the site is never asked again.
+            if let Some(context) = request_context_get_global_context() {
+                use ContentSettingTypes as T;
+                let url = CefString::from(arg);
+                // Only plain allow/block settings: Chromium aborts on the ones that hold more than that.
+                for kind in [T::NOTIFICATIONS, T::GEOLOCATION, T::MEDIASTREAM_MIC, T::MEDIASTREAM_CAMERA, T::CLIPBOARD_READ_WRITE,
+                    T::MIDI_SYSEX, T::AUTOMATIC_DOWNLOADS]
+                {
+                    context.set_content_setting(Some(&url), Some(&url), kind, ContentSettingValues::DEFAULT);
+                }
+            }
+            store::save(PERMISSIONS_FILE, &saved);
+            store::flush();
+            if let Some(source) = source {
+                reply(&source, "permissions", page_data("permissions", ""));
+            }
+        }
         "dialog-ready" => {
             let code = with(|s| s.dialog_code.clone());
             if !code.is_empty() {

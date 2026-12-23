@@ -85,6 +85,15 @@
   };
   replace(CanvasRenderingContext2D.prototype, 'getImageData', (real) => ({
     getImageData(...args) {
+      // A part of the canvas is cut from the farbled whole: noise placed per returned rectangle
+      // could be voted away with a few overlapping small reads.
+      // shortcut: WebGL readPixels still farbles per rectangle; do the same there if fingerprinters start using it.
+      const canvas = this.canvas;
+      const [, , w, h] = args;
+      if (canvas && (Math.abs(w) < canvas.width || Math.abs(h) < canvas.height)) {
+        const copy = farbledCopy(canvas, newCanvas);
+        if (copy) return Reflect.apply(real, copy.getContext('2d'), args);
+      }
       const image = Reflect.apply(real, this, args);
       farblePixels(image.data);
       return image;

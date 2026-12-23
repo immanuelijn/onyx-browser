@@ -93,6 +93,9 @@ wrap_client! {
     }
 
     impl Client {
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            (self.kind == Kind::Content).then(OnyxPermissionHandler::new)
+        }
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(TpDisplayHandler::new(self.kind))
         }
@@ -817,6 +820,48 @@ pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         .map(|n| if n == 0 { dir.join(name) } else { dir.join(format!("{stem} ({n}){ext}")) })
         .find(|p| !p.exists())
         .expect("endless range")
+}
+
+wrap_permission_handler! {
+    struct OnyxPermissionHandler;
+
+    impl PermissionHandler {
+        /// A site wants notifications, your location, the clipboard...: Onyx asks (browser::ask_permission).
+        fn on_show_permission_prompt(
+            &self,
+            browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(callback)) = (browser, callback) else { return 0 };
+            let (origin, private, answer) = (text(requesting_origin), browser::is_private(browser), browser::PermissionAnswer::Prompt(callback.clone()));
+            ui_task(move || browser::ask_permission(origin, requested_permissions, private, answer));
+            1
+        }
+
+        /// A site wants the camera, the microphone or the screen.
+        fn on_request_media_access_permission(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(callback)) = (browser, callback) else { return 0 };
+            let (origin, private) = (text(requesting_origin), browser::is_private(browser));
+            let answer = browser::PermissionAnswer::Media(callback.clone(), requested_permissions);
+            ui_task(move || browser::ask_permission(origin, requested_permissions, private, answer));
+            1
+        }
+
+        /// The page went away or withdrew the request.
+        fn on_dismiss_permission_prompt(&self, _browser: Option<&mut Browser>, _prompt_id: u64, _result: PermissionRequestResult) {
+            ui_task(browser::permission_dismissed);
+        }
+    }
 }
 
 wrap_context_menu_handler! {

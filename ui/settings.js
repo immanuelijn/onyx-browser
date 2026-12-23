@@ -196,6 +196,17 @@ $('checkUpdate').onclick = () => current && showUpdate(true);
 window.onyxReceive = (kind, data) => {
   if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
+  if (kind === 'permissions') {
+    $('sitePermissions').replaceChildren(...data.map(({ site, list }) => {
+      const row = el('div', 'option');
+      const text = el('span', '', site.replace(/^https?:\/\//, ''));
+      text.append(el('span', 'desc', list.map((p) => `${p.allowed ? 'Allowed' : 'Blocked'}: ${p.wants.join(', ')}`).join(' · ')));
+      const forget = el('button', 'btn', 'Forget');
+      forget.onclick = () => onyxSend('permission-forget', site);
+      row.append(text, forget);
+      return row;
+    }));
+  }
   if (kind === 'proxies') {
     $('proxies').value = data.proxies.join('\n');
     $('proxyStatus').textContent = data.bad.length ? `Not saved: ${data.bad.join(', ')}`
@@ -232,4 +243,5 @@ render();
 onyxSend('data', 'about');
 onyxSend('data', 'passwords');
 onyxSend('data', 'proxies');
+onyxSend('data', 'permissions');
 document.querySelector('[data-pref="updates"]').addEventListener('change', () => current && showUpdate(false));

@@ -237,7 +237,8 @@ fn query(db: &Connection, sql: &str, time: fn(i64) -> u64) -> Result<Vec<Visit>,
 
 /// Opens a copy of an SQLite file (with its write-ahead log), so the browser can stay open.
 fn with_copy<T>(file: &Path, name: &str, read: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
-    let dir = std::env::temp_dir().join(format!("onyx-import-{}", std::process::id()));
+    // In Onyx's own folder, not the shared temp folder, where another user could plant links.
+    let dir = crate::app::profile_dir().with_file_name(format!("import-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let copy = dir.join("data.sqlite");

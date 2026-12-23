@@ -100,6 +100,15 @@
     <div class="row" id="updateButtons"></div>
   </div>
 
+  <div class="card" id="permission" role="alertdialog" aria-labelledby="permTitle" aria-describedby="permText">
+    <h1 id="permTitle"></h1>
+    <p id="permText"></p>
+    <div class="row">
+      <button class="secondary" id="permBlock">Block</button>
+      <button class="primary" id="permAllow">Allow</button>
+    </div>
+  </div>
+
   <script src="onyx.js"></script>
   <script src="icons.js"></script>
   <script>
@@ -165,7 +174,17 @@
       $('migrateButtons').lastChild.focus();
     }
 
+    $('permAllow').onclick = () => onyxSend('permission-allow');
+    $('permBlock').onclick = () => onyxSend('permission-block');
+
     window.onyxDialog = {
+      // A site asks for the camera, notifications...: Onyx remembers the answer for that site.
+      permission({ site, wants }) {
+        $('permTitle').textContent = `${site.replace(/^https?:\/\//, '')} wants to`;
+        $('permText').textContent = `${wants.join(', ')}. Onyx remembers your answer for this site; change it in Settings → Privacy and data.`;
+        show('permission');
+        $('permBlock').focus();
+      },
       closeAll(count) {
         $('closeText').innerHTML = `You have <b>${Number(count)} tabs</b> open in this browser window.`;
         $('dontAsk').checked = false;

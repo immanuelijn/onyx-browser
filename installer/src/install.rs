@@ -148,28 +148,35 @@ fn erase_data() -> Result<(), String> {
 pub fn install(report: &dyn Fn(f64, &str), erase: bool) -> Result<(), String> {
     let dest = destination();
     check_folder(&dest)?;
-    report(0.0, "Removing the previous version");
+    report(0.0, "Getting ready");
     if erase {
         erase_data()?;
     }
-    if dest.exists() {
-        // Windows: the folder's contents (the folder itself may be open in Explorer). macOS: the old bundle.
-        let result = if cfg!(windows) {
-            fs::read_dir(&dest).and_then(|entries| {
-                entries.flatten().try_for_each(|e| if e.path().is_dir() { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) })
-            })
-        } else {
-            fs::remove_dir_all(&dest)
-        };
-        result.map_err(|e| format!("Couldn't remove the old version in {}: {e}", dest.display()))?;
-    }
-    fs::create_dir_all(&dest).map_err(|e| format!("Couldn't create {}: {e}", dest.display()))?;
+    // Unpack next to the old version and swap at the end: a full disk, a locked file or closing
+    // setup halfway leaves the old Onyx working.
+    let beside = |suffix: &str| {
+        let mut name = dest.file_name().unwrap_or_default().to_owned();
+        name.push(suffix);
+        dest.with_file_name(name)
+    };
+    let (staging, old) = (beside(".new"), beside(".old"));
+    let _ = fs::remove_dir_all(&staging);
+    let _ = fs::remove_dir_all(&old);
+    fs::create_dir_all(&staging).map_err(|e| format!("Couldn't create {}: {e}", staging.display()))?;
 
-    unpack(PAYLOAD, &dest, &|done, name| report(0.02 + done * 0.9, name)).map_err(|e| format!("Couldn't unpack Onyx: {e}"))?;
+    unpack(PAYLOAD, &staging, &|done, name| report(0.02 + done * 0.9, name)).map_err(|e| format!("Couldn't unpack Onyx: {e}"))?;
 
     if cfg!(windows) {
-        fs::write(dest.join(VERSION_FILE), env!("CARGO_PKG_VERSION")).map_err(|e| format!("Couldn't write {VERSION_FILE}: {e}"))?;
+        fs::write(staging.join(VERSION_FILE), env!("CARGO_PKG_VERSION")).map_err(|e| format!("Couldn't write {VERSION_FILE}: {e}"))?;
     }
+    if dest.exists() {
+        fs::rename(&dest, &old).map_err(|e| format!("Couldn't replace the old version in {} (is Onyx still open?): {e}", dest.display()))?;
+    }
+    if let Err(e) = fs::rename(&staging, &dest) {
+        let _ = fs::rename(&old, &dest); // put the old version back
+        return Err(format!("Couldn't put the new version in {}: {e}", dest.display()));
+    }
+    let _ = fs::remove_dir_all(&old);
 
     report(0.94, "Adding shortcuts");
     finish(&dest)?;
