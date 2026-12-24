@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.6
 
 **New**
 - **Site permission prompts.** A site asking for notifications, your location, the camera, the microphone or the clipboard now gets an Allow / Block question. Before, the request hung forever. Onyx remembers the answer per site (never from private tabs); Settings → Privacy and data lists them with a Forget button.
