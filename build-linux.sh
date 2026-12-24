@@ -30,3 +30,21 @@ cp linux/install.sh "$OUT/"
 chmod +x "$OUT/install.sh" "$OUT/onyx/onyx"
 tar -C dist -czf "$OUT.tar.gz" "$NAME"
 ls -la "$OUT.tar.gz"
+
+# The same files as one runnable file: dist/Onyx-<version>-x86_64.AppImage.
+# Needs appimagetool (APPIMAGETOOL=path, or on PATH); skipped with a note when it's missing.
+TOOL=${APPIMAGETOOL:-$(command -v appimagetool || true)}
+if [ -z "$TOOL" ]; then
+  echo "appimagetool not found: no AppImage built"
+  exit 0
+fi
+APPDIR=dist/Onyx.AppDir
+rm -rf "$APPDIR"
+cp -r "$OUT/onyx" "$APPDIR"
+cp linux/AppRun "$APPDIR/AppRun"
+cp ui/icon.png "$APPDIR/onyx-browser.png"
+cp linux/onyx-browser.desktop "$APPDIR/"
+# --appimage-extract-and-run: build machines often have no FUSE.
+ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$APPDIR" "dist/Onyx-$VERSION-x86_64.AppImage"
+rm -rf "$APPDIR"
+ls -la "dist/Onyx-$VERSION-x86_64.AppImage"

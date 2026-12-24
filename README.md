@@ -103,6 +103,8 @@ Onyx-*-linux-x86_64/install.sh
 
 No root needed: Onyx goes in `~/.local/share/onyx-browser`, with an app-launcher entry and the `onyx` command in `~/.local/bin`. Run `install.sh` from a newer download to update, and `install.sh --uninstall` to remove Onyx (your profile stays). Profile: `~/.local/share/Onyx`.
 
+**AppImage (from 1.1.7).** One file, nothing to install: download `Onyx-<version>-x86_64.AppImage` from the [latest release](https://github.com/immanuelijn/onyx-browser/releases/latest), make it executable (`chmod +x Onyx-*.AppImage`) and run it. It needs user namespaces for the sandbox, so on Ubuntu 24.04 and newer use the `.tar.gz` above. "Make default" needs the installed version.
+
 Saved passwords go in your desktop's keyring through the Secret Service (GNOME Keyring, KWallet, KeePassXC). On a bare window manager such as Hyprland without one, install and start `gnome-keyring` first, or Onyx can't save passwords. If your system blocks the user namespaces Chromium's sandbox uses (Ubuntu 24.04 and newer do), `install.sh` prints the one `sudo` command that enables Onyx's sandbox helper instead. Onyx never runs without its sandbox.
 
 Updates aren't automatic on Linux yet: the new tab page shows an Update button when there's a new version.

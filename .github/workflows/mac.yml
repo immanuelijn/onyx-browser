@@ -57,10 +57,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Get appimagetool (pinned release, checked by hash)
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  $RUNNER_TEMP/appimagetool" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
       - run: ./build-linux.sh
-      - name: Add the Linux tarball to the release
+      - name: Add the Linux tarball and AppImage to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          gh release upload "v$VERSION" dist/Onyx-*-linux-x86_64.tar.gz --clobber
+          gh release upload "v$VERSION" dist/Onyx-*-linux-x86_64.tar.gz dist/Onyx-*-x86_64.AppImage --clobber

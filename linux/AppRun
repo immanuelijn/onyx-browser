@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts Onyx from inside the AppImage.
+here=$(dirname "$(readlink -f "$0")")
+# Onyx never runs without Chromium's sandbox. Inside an AppImage the sandbox needs user
+# namespaces (its root-owned helper can't work from here); Ubuntu 24.04+ blocks them.
+if [ "$(id -u)" != 0 ] && ! unshare -Ur true 2>/dev/null; then
+  msg="This system blocks the user namespaces Onyx's sandbox needs, so the AppImage can't start. Use the .tar.gz download and its install.sh instead: github.com/immanuelijn/onyx-browser/releases"
+  echo "$msg" >&2
+  command -v notify-send >/dev/null && notify-send "Onyx" "$msg"
+  exit 1
+fi
+exec "$here/onyx" "$@"

@@ -148,7 +148,12 @@ pub fn open_instance(link: Option<&str>) -> std::io::Result<()> {
         // --single-argument (Windows link launches) would swallow the instance switch as a link.
         a.starts_with("--") && !a.starts_with("--remote-debugging") && a != "--single-argument" && !a.starts_with(&format!("--{INSTANCE_SWITCH}"))
     });
-    std::process::Command::new(std::env::current_exe()?).args(switches).arg(format!("--{INSTANCE_SWITCH}")).args(link).spawn().map(drop)
+    // From an AppImage, start the AppImage file again: the folder this Onyx runs from goes away when it closes.
+    let exe = match std::env::var_os("APPIMAGE") {
+        Some(appimage) if cfg!(target_os = "linux") => appimage.into(),
+        _ => std::env::current_exe()?,
+    };
+    std::process::Command::new(exe).args(switches).arg(format!("--{INSTANCE_SWITCH}")).args(link).spawn().map(drop)
 }
 
 /// The proxies instances use, one per line in Onyx/proxies.txt (shared by every instance).
