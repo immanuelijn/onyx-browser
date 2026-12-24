@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **Activity feed.** A new sidebar button shows, live, what the site in your tab is trying to do: ads and trackers it tried to load, fingerprinting reads, permission requests, tabs it tried to open, background data sends. Each line is in plain words with the request or call behind it for developers. Kept in memory only.
+- **Sites ask before opening tabs.** When a page tries to open another tab or window, Onyx asks first. Tick "Don't ask again for this site" to always allow or always block; the answer is listed under Settings → Privacy and data → Site permissions. Ctrl+click and middle click never ask.
+
+**Fixed**
+- Ctrl+click, middle click and Shift+click on a link open a new tab instead of loading in the same tab.
+
 ## 1.1.6
 
 **New**

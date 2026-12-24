@@ -109,6 +109,16 @@
     </div>
   </div>
 
+  <div class="card" id="popup" role="alertdialog" aria-labelledby="popupTitle" aria-describedby="popupText">
+    <h1 id="popupTitle"></h1>
+    <p id="popupText"></p>
+    <label class="check"><input type="checkbox" id="popupRemember">Don't ask again for this site</label>
+    <div class="row">
+      <button class="secondary" id="popupBlock">Block</button>
+      <button class="primary" id="popupAllow">Allow</button>
+    </div>
+  </div>
+
   <script src="onyx.js"></script>
   <script src="icons.js"></script>
   <script>
@@ -177,7 +187,18 @@
     $('permAllow').onclick = () => onyxSend('permission-allow');
     $('permBlock').onclick = () => onyxSend('permission-block');
 
+    $('popupAllow').onclick = () => onyxSend('popup-allow', $('popupRemember').checked ? '1' : '0');
+    $('popupBlock').onclick = () => onyxSend('popup-block', $('popupRemember').checked ? '1' : '0');
+
     window.onyxDialog = {
+      // A page tries to open another tab or window. With the box ticked, the answer sticks for the site.
+      popup({ site, url, openable }) {
+        $('popupTitle').textContent = `${site.replace(/^https?:\/\//, '')} wants to open a new tab`;
+        $('popupText').textContent = openable ? (url.length > 140 ? `${url.slice(0, 140)}…` : url) : 'The page did not say which address. Allowing only helps with the box below ticked: the site may then open tabs itself.';
+        $('popupRemember').checked = false;
+        show('popup');
+        $('popupBlock').focus();
+      },
       // A site asks for the camera, notifications...: Onyx remembers the answer for that site.
       permission({ site, wants }) {
         $('permTitle').textContent = `${site.replace(/^https?:\/\//, '')} wants to`;

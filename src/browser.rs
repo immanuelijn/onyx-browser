@@ -86,6 +86,8 @@ pub struct State {
     pub launch_urls: Vec<String>,
     /// The permission question on screen: site, saved-answer key, from a private tab, how to answer.
     permission: Option<(String, String, bool, PermissionAnswer)>,
+    /// The "open a new tab?" question on screen: site, address, from a private tab.
+    popup_ask: Option<(String, String, bool)>,
     /// The open dialog's drawing code, replayed if dialog.html wasn't loaded yet when it was sent.
     dialog_code: String,
     search: String,
@@ -872,9 +874,11 @@ type Permissions = std::collections::HashMap<String, std::collections::HashMap<S
 const PERMISSIONS_FILE: &str = "permissions.json";
 
 /// A site asks for something: answer as the user did before for this site, or ask them.
-pub fn ask_permission(origin: String, kinds: u32, private: bool, answer: PermissionAnswer) {
+pub fn ask_permission(browser: i32, origin: String, kinds: u32, private: bool, answer: PermissionAnswer) {
     let prompt = matches!(answer, PermissionAnswer::Prompt(_));
     let wants = permission_wants(prompt, kinds);
+    let words = if wants.is_empty() { "do something Onyx doesn't know (refused)".to_string() } else { wants.join(", ") };
+    crate::activity::note(browser, format!("Asked to {words}."), format!("permission request from {origin}: {} kinds={kinds:#x}", if prompt { "prompt" } else { "media" }));
     let key = format!("{}{kinds}", if prompt { "p" } else { "m" });
     let site = origin.trim_end_matches('/').to_string();
     let saved = store::load::<Permissions>(PERMISSIONS_FILE).and_then(|p| p.get(&site)?.get(&key).copied());
@@ -908,6 +912,54 @@ pub fn permission_dismissed() {
     }
 }
 
+// ---------- Pages opening tabs ----------
+
+const TABS_KEY: &str = "tabs";
+
+/// A page wants to open `url` in a new tab or window. True: let it (the user said "always" for
+/// this site). False: not now; the user is asked unless they said "never", and a yes opens the
+/// address in a new tab.
+pub fn may_open_popup(opener: &Browser, url: &str) -> bool {
+    let (id, private) = (opener.identifier(), is_private(opener));
+    let page = opener.main_frame().map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
+    let Some(site) = passwords::origin_of(&page) else { return true }; // Onyx's own pages and files
+    let saved = store::load::<Permissions>(PERMISSIONS_FILE).and_then(|p| p.get(&site)?.get(TABS_KEY).copied()).filter(|_| !private);
+    let code = format!("window.open({}) or <a target=\"_blank\">", json!(url));
+    let shown: String = url.chars().take(120).collect();
+    let (answer, outcome) = match saved {
+        Some(true) => (true, "You always allow this site."),
+        Some(false) => (false, "You always block this site."),
+        None if with(|s| s.popup_ask.is_some() || s.permission.is_some()) => (false, "Blocked: another question was still open."),
+        None => {
+            // shortcut: a tab opened after a yes can't talk to the page that opened it (some sign-in windows need that); "don't ask again" + Allow gives the site real popups.
+            let web = url.starts_with("https://") || url.starts_with("http://");
+            let (site, url) = (site.clone(), url.to_string());
+            client::ui_task(move || {
+                show_dialog(460, 250, &format!("onyxDialog.popup({})", json!({ "site": site, "url": url, "openable": web })));
+                with(|s| s.popup_ask = Some((site, url, private)));
+            });
+            (false, "Onyx asked you first.")
+        }
+    };
+    crate::activity::note(id, format!("Tried to open a new tab ({shown}). {outcome}"), code);
+    answer
+}
+
+/// The user's answer to "this site wants to open a new tab"; `remember`: don't ask again for this site.
+fn answer_popup(allow: bool, remember: bool) {
+    let Some((site, url, private)) = with(|s| s.popup_ask.take()) else { return };
+    if remember && !private {
+        let mut saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
+        saved.entry(site).or_default().insert(TABS_KEY.into(), allow);
+        store::save(PERMISSIONS_FILE, &saved);
+        store::flush();
+    }
+    hide_dialog();
+    if allow && (url.starts_with("https://") || url.starts_with("http://")) {
+        open_tab(&url, private, None, true);
+    }
+}
+
 fn show_dialog(width: i32, height: i32, code: &str) {
     let (Some(window), Some(dialog), Some(view)) = with(|s| (s.window.clone(), s.dialog.clone(), s.dialog_view.clone())) else { return };
     hide_menu();
@@ -927,6 +979,7 @@ fn hide_dialog() {
     if let Some((.., answer)) = with(|s| s.permission.take()) {
         answer.give(None);
     }
+    with(|s| s.popup_ask = None);
     if let Some(dialog) = with(|s| s.dialog.clone()) {
         dialog.set_visible(0);
     }
@@ -1176,6 +1229,7 @@ fn toggle_panel(target: &str) {
     let url = match target.as_str() {
         "" => None,
         "history" | "bookmarks" | "downloads" => Some(format!("{}?panel#{target}", ui_url("library.html"))),
+        "activity" => Some(ui_url("activity.html")),
         web if web.starts_with("https://") || web.starts_with("http://") => Some(web.to_string()),
         _ => return,
     };
@@ -1392,6 +1446,9 @@ pub fn remove_tab(id: u32) {
     let (removed, next, content, window, closing) = with(|s| {
         let index = s.tabs.iter().position(|t| t.id == id);
         let removed = index.map(|i| s.tabs.remove(i));
+        if let Some(browser) = removed.as_ref().and_then(|t| t.view.browser()) {
+            crate::activity::forget(browser.identifier());
+        }
         if let Some(tab) = removed.as_ref().filter(|t| !t.private && !s.closing && t.url.starts_with("http")) {
             s.closed.push(tab.url.clone());
             let extra = s.closed.len().saturating_sub(MAX_CLOSED);
@@ -1846,12 +1903,20 @@ fn page_data(kind: &str, arg: &str) -> Value {
                 "total": d.total, "done": d.done, "canceled": d.canceled, "time": d.time,
             })).collect::<Vec<_>>())
         }),
+        "activity" => {
+            let tab = with(|s| s.tabs.iter().find(|t| t.id == s.active).map(|t| (t.view.browser().map(|b| b.identifier()), t.url.clone())));
+            match tab {
+                Some((Some(id), url)) => json!({ "site": shields::host_of(&url).unwrap_or_default(), "events": crate::activity::feed(id) }),
+                _ => json!({ "site": "", "events": [] }),
+            }
+        }
         "permissions" => {
             let saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
             let mut sites: Vec<Value> = saved.iter().map(|(site, kinds)| {
                 let list: Vec<Value> = kinds.iter().map(|(key, allowed)| {
                     let kinds = key.get(1..).and_then(|k| k.parse().ok()).unwrap_or(0);
-                    json!({ "wants": permission_wants(key.starts_with('p'), kinds), "allowed": allowed })
+                    let wants = if key == TABS_KEY { vec!["open new tabs"] } else { permission_wants(key.starts_with('p'), kinds) };
+                    json!({ "wants": wants, "allowed": allowed })
                 }).collect();
                 json!({ "site": site, "list": list })
             }).collect();
@@ -2102,6 +2167,8 @@ pub fn command(line: &str, source: Option<Browser>) {
             }
         }
         "dialog-close" => hide_dialog(),
+        "popup-allow" => answer_popup(true, arg == "1"),
+        "popup-block" => answer_popup(false, arg == "1"),
         "permission-allow" => answer_permission(true),
         "permission-block" => answer_permission(false),
         "permission-forget" => {

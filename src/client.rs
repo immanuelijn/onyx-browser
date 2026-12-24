@@ -220,6 +220,12 @@ wrap_display_handler! {
             _line: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             let message = text(message);
+            if let Some(report) = message.strip_prefix(crate::activity::PREFIX) {
+                if let Some(browser) = browser.filter(|_| self.kind == Kind::Content) {
+                    crate::activity::note_report(browser.identifier(), report);
+                }
+                return 1; // and out of the page's console
+            }
             if let Some(report) = message.strip_prefix(shields::COSMETIC_PREFIX) {
                 if self.kind == Kind::Content {
                     hide_generic_ads(browser, report);
@@ -239,13 +245,13 @@ wrap_life_span_handler! {
     impl LifeSpanHandler {
         fn on_before_popup(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _popup_id: ::std::os::raw::c_int,
-            _target_url: Option<&CefString>,
+            target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             target_disposition: WindowOpenDisposition,
-            _user_gesture: ::std::os::raw::c_int,
+            user_gesture: ::std::os::raw::c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
@@ -253,6 +259,16 @@ wrap_life_span_handler! {
             extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
+            // A page opening another tab or window needs the user's yes (browser::may_open_popup).
+            // Ctrl+click and middle click are the user asking for a tab themselves.
+            let asked_for = user_gesture != 0 && target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+            if self.kind == Kind::Content && !asked_for {
+                if let Some(browser) = browser {
+                    if !browser::may_open_popup(browser, &text(target_url)) {
+                        return 1;
+                    }
+                }
+            }
             // Login popups (window.open with a size) must stay real windows so the site can
             // talk to them; links opening "in a new tab" become Onyx tabs.
             let popup = match target_disposition {
@@ -487,6 +503,23 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        /// Ctrl+click, middle click and Shift+click on a link: an Onyx tab (in the background for
+        /// the first two). Without this the link just loads in the same tab.
+        fn on_open_urlfrom_tab(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            _user_gesture: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let url = text(target_url);
+            let Some(browser) = browser.filter(|_| self.kind == Kind::Content && (url.starts_with("https://") || url.starts_with("http://"))) else { return 0 };
+            let (private, focus) = (browser::is_private(browser), target_disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB);
+            ui_task(move || browser::open_tab(&url, private, None, focus));
+            1
+        }
+
         /// Where pages may go: Onyx's own views only show Onyx's pages; tabs get the fake-site check.
         fn on_before_browse(
             &self,
@@ -666,6 +699,9 @@ wrap_resource_request_handler! {
                 }
                 if shields::strips_links(&url) {
                     if let Some(clean) = shields::strip_tracking(&url) {
+                        if let Some(id) = browser_id {
+                            crate::activity::note(id, "The link you followed carried tracking tags. Onyx removed them.", format!("{url}\n-> {clean}"));
+                        }
                         request.set_url(Some(&CefString::from(clean.as_str())));
                     }
                 }
@@ -695,6 +731,8 @@ wrap_resource_request_handler! {
             if verdict != shields::Verdict::Allow {
                 if let Some(id) = browser_id {
                     shields::count_block(id, &url);
+                    let host = shields::host_of(&url).unwrap_or_default();
+                    crate::activity::note(id, format!("Tried to load an ad or tracker from {host}. Onyx blocked it."), format!("{kind} request blocked: {url}"));
                     render_soon();
                 }
             }
@@ -837,7 +875,8 @@ wrap_permission_handler! {
         ) -> ::std::os::raw::c_int {
             let (Some(browser), Some(callback)) = (browser, callback) else { return 0 };
             let (origin, private, answer) = (text(requesting_origin), browser::is_private(browser), browser::PermissionAnswer::Prompt(callback.clone()));
-            ui_task(move || browser::ask_permission(origin, requested_permissions, private, answer));
+            let id = browser.identifier();
+            ui_task(move || browser::ask_permission(id, origin, requested_permissions, private, answer));
             1
         }
 
@@ -853,7 +892,8 @@ wrap_permission_handler! {
             let (Some(browser), Some(callback)) = (browser, callback) else { return 0 };
             let (origin, private) = (text(requesting_origin), browser::is_private(browser));
             let answer = browser::PermissionAnswer::Media(callback.clone(), requested_permissions);
-            ui_task(move || browser::ask_permission(origin, requested_permissions, private, answer));
+            let id = browser.identifier();
+            ui_task(move || browser::ask_permission(id, origin, requested_permissions, private, answer));
             1
         }
 

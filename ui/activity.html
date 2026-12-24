@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Activity</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: #0b0b0d; color: var(--text); font-size: 13px; }
+  header { padding: 14px 14px 10px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  h1 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  header p { margin: 0; color: #a1a1a6; overflow-wrap: anywhere; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #d1d1d6; width: fit-content; }
+  ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+  li { padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  li time { color: #8e8e93; font-size: 11px; font-variant-numeric: tabular-nums; }
+  li p { margin: 2px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
+  li code { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: rgba(255,255,255,.06); color: #c2cdff; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  body.nocode li code { display: none; }
+  .empty { padding: 28px 14px; color: #8e8e93; text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Activity</h1>
+    <p id="site"></p>
+    <label class="check"><input type="checkbox" id="showCode" checked>Show the code behind each line</label>
+  </header>
+  <ol id="events" aria-live="polite"></ol>
+  <script src="onyx.js"></script>
+  <script>
+    // What the page in the tab you are looking at tried to do (activity.rs), newest first, refreshed every second.
+    const $ = (id) => document.getElementById(id);
+    let drawn = '';
+    $('showCode').checked = localStorage.getItem('onyx-activity-code') !== '0';
+    const codeShown = () => document.body.classList.toggle('nocode', !$('showCode').checked);
+    $('showCode').onchange = () => { localStorage.setItem('onyx-activity-code', $('showCode').checked ? '1' : '0'); codeShown(); };
+    codeShown();
+    window.onyxReceive = (kind, data) => {
+      if (kind !== 'activity') return;
+      const now = JSON.stringify(data);
+      if (now === drawn) return; // nothing new: keep the scroll position and any selected text
+      drawn = now;
+      $('site').textContent = data.site ? `What ${data.site} is doing in this tab` : 'Open a website to see what it does.';
+      if (!data.events.length) {
+        const empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.textContent = data.site ? 'Nothing to report yet.' : '';
+        $('events').replaceChildren(empty);
+        return;
+      }
+      $('events').replaceChildren(...data.events.map((e) => {
+        const li = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = new Date(e.at).toLocaleTimeString() + (e.times > 1 ? ` · ${e.times} times` : '');
+        const what = document.createElement('p');
+        what.textContent = e.what;
+        li.append(time, what);
+        if (e.code) {
+          const code = document.createElement('code');
+          code.textContent = e.code;
+          li.append(code);
+        }
+        return li;
+      }));
+    };
+    const ask = () => onyxSend('data', 'activity');
+    ask();
+    setInterval(ask, 1000);
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

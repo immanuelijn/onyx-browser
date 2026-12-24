@@ -13,6 +13,17 @@
     return (h ^ (h >>> 13)) >>> 0;
   };
 
+  // The activity feed (activity.rs): says once per page what the page read, in words and as code.
+  const log = console.log.bind(console); // before the page can replace it
+  const told = new Set();
+  const tell = (w, c) => {
+    if (told.has(c)) return;
+    told.add(c);
+    log('onyx-activity:' + JSON.stringify({ w, c }));
+  };
+  const CANVAS = 'Read back a drawing as pixels, which can identify your device (canvas fingerprinting). Onyx gave it slightly changed pixels.';
+  const AUDIO = 'Read generated sound as numbers, which can identify your device (audio fingerprinting). Onyx gave it slightly changed numbers.';
+
   // Replaced functions still print as "[native code]", so pages can't spot them that way.
   const realToString = Function.prototype.toString;
   const originals = new WeakMap();
@@ -85,6 +96,7 @@
   };
   replace(CanvasRenderingContext2D.prototype, 'getImageData', (real) => ({
     getImageData(...args) {
+      tell(CANVAS, 'CanvasRenderingContext2D.getImageData()');
       // A part of the canvas is cut from the farbled whole: noise placed per returned rectangle
       // could be voted away with a few overlapping small reads.
       // shortcut: WebGL readPixels still farbles per rectangle; do the same there if fingerprinters start using it.
@@ -102,6 +114,7 @@
   for (const name of ['toDataURL', 'toBlob']) {
     replace(HTMLCanvasElement.prototype, name, (real) => ({
       [name](...args) {
+        tell(CANVAS, `HTMLCanvasElement.${name}()`);
         const copy = farbledCopy(this, newCanvas);
         return Reflect.apply(real, copy || this, args);
       },
@@ -130,7 +143,10 @@
     replace(gl.prototype, 'getParameter', (real) => ({
       getParameter(name) {
         if (name === UNMASKED_VENDOR) return 'Google Inc.';
-        if (name === UNMASKED_RENDERER) return 'ANGLE (Onyx)';
+        if (name === UNMASKED_RENDERER) {
+          tell('Asked which graphics card you have. Onyx gave a generic answer.', 'gl.getParameter(UNMASKED_RENDERER_WEBGL)');
+          return 'ANGLE (Onyx)';
+        }
         return Reflect.apply(real, this, arguments);
       },
     }).getParameter);
@@ -159,6 +175,7 @@
   if (window.AudioBuffer) {
     replace(AudioBuffer.prototype, 'getChannelData', (real) => ({
       getChannelData(channel) {
+        tell(AUDIO, 'AudioBuffer.getChannelData()');
         const samples = Reflect.apply(real, this, arguments);
         // getChannelData returns the buffer's own memory: change it once, not on every read.
         let done = farbledChannels.get(this);
@@ -182,10 +199,27 @@
   if (window.AnalyserNode) {
     replace(AnalyserNode.prototype, 'getFloatFrequencyData', (real) => ({
       getFloatFrequencyData(array) {
+        tell(AUDIO, 'AnalyserNode.getFloatFrequencyData()');
         Reflect.apply(real, this, arguments);
         if (array instanceof Float32Array) farbleSamples(array, 0x7f000000);
       },
     }).getFloatFrequencyData);
+  }
+
+  // ---------- Watched for the activity feed only: nothing is changed ----------
+  replace(Navigator.prototype, 'sendBeacon', (real) => ({
+    sendBeacon(url) {
+      tell('Sent data to a server in the background.', `navigator.sendBeacon(${JSON.stringify(String(url).slice(0, 200))})`);
+      return Reflect.apply(real, this, arguments);
+    },
+  }).sendBeacon);
+  if (window.Clipboard) {
+    replace(Clipboard.prototype, 'writeText', (real) => ({
+      writeText() {
+        tell('Put text on your clipboard.', 'navigator.clipboard.writeText()');
+        return Reflect.apply(real, this, arguments);
+      },
+    }).writeText);
   }
 
   // ---------- Hardware: report a plausible number of processor cores ----------
