@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.7
 
 **New**
 - **Activity feed.** A new sidebar button shows, live, what the site in your tab is trying to do: ads and trackers it tried to load, fingerprinting reads, permission requests, tabs it tried to open, background data sends. Each line is in plain words with the request or call behind it for developers. Kept in memory only.
