@@ -29,6 +29,7 @@ const MENU_LINK_PRIVATE: i32 = 26502;
 const MENU_SEARCH: i32 = 26503;
 const MENU_IMAGE_TAB: i32 = 26504;
 const MENU_LINK_INSTANCE: i32 = 26509;
+const MENU_LINK_PANEL: i32 = 26510;
 const MENU_COPY_LINK: i32 = 26505;
 
 // Key codes and modifier flags as CEF reports them (Windows virtual-key codes).
@@ -452,6 +453,9 @@ fn shortcut(mods: u32, key: i32) -> Option<String> {
         (m, 0x49) if m == CTRL | SHIFT => "devtools",            // Ctrl+Shift+I
         (CTRL, 0x55) => "view-source",                           // Ctrl+U
         (CTRL, 0x50) => "print",                                 // Ctrl+P
+        (m, 0x41) if m == CTRL | SHIFT => "search-tabs",         // Ctrl+Shift+A
+        (m, 0x53) if m == CTRL | SHIFT => "screenshot",          // Ctrl+Shift+S
+        (0, 0x78) => "reader",                                   // F9
         (CTRL, 0x46) => "find-open",                             // Ctrl+F
         (0, 0x72) | (CTRL, 0x47) => "find-next",                 // F3, Ctrl+G
         (SHIFT, 0x72) => "find-prev",                            // Shift+F3
@@ -922,6 +926,7 @@ wrap_context_menu_handler! {
                 add(MENU_LINK_TAB, "Open link in new tab");
                 add(MENU_LINK_PRIVATE, "Open link in private tab");
                 add(MENU_LINK_INSTANCE, "Open link in new instance");
+                add(MENU_LINK_PANEL, "Open link in side panel");
                 add(MENU_COPY_LINK, "Copy link address");
             }
             if params.media_type() == ContextMenuMediaType::IMAGE && owned(params.source_url()).starts_with("http") {
@@ -986,6 +991,10 @@ wrap_context_menu_handler! {
                 MENU_LINK_INSTANCE => {
                     let link = owned(params.link_url());
                     ui_task(move || browser::command(&format!("new-instance {link}"), None));
+                }
+                MENU_LINK_PANEL => {
+                    let link = owned(params.link_url());
+                    ui_task(move || browser::command(&format!("panel {link}"), None));
                 }
                 MENU_IMAGE_TAB => open(owned(params.source_url()), private),
                 MENU_COPY_LINK => {

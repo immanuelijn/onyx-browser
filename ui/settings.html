@@ -92,6 +92,7 @@
         <h2><i data-icon="lock"></i>Passwords</h2>
         <div class="card glass">
           <label class="option"><span>Offer to save passwords<span class="desc">After you sign in, Onyx asks to save the password. It's encrypted with your computer account (Windows) or kept in your Keychain (Mac), never sent anywhere, and only offered on the site it belongs to. Never in private tabs.</span></span><input type="checkbox" class="switch" data-pref="savePasswords"></label>
+          <div class="option"><span>Check for leaked passwords<span class="desc" id="breachStatus">Asks haveibeenpwned.com whether your saved passwords appear in known leaks. Only the first 5 characters of each password's scrambled form (SHA-1) are sent, never the password.</span></span><button class="btn" id="breachCheck">Check</button></div>
           <input class="search" id="pwSearch" placeholder="Search saved passwords" autocomplete="off" spellcheck="false" aria-label="Search saved passwords">
           <div id="pwList"></div>
         </div>
@@ -106,6 +107,8 @@
           <label class="option"><span>Block YouTube ads<span class="desc">Removes ads from YouTube's videos and pages, and skips any that still start.</span></span><input type="checkbox" class="switch" data-pref="youtube"></label>
           <label class="option"><span>Remove tracking from links<span class="desc">Strips utm_, fbclid, gclid and similar tags from the addresses you open.</span></span><input type="checkbox" class="switch" data-pref="strip"></label>
           <label class="option"><span>Block fingerprinting<span class="desc">Sites get slightly made-up values for the things trackers measure to recognize your computer (canvas and WebGL drawing, audio, graphics card, processor cores), different for every site and every time Onyx starts. Turn it off for one site from the shield.</span></span><input type="checkbox" class="switch" data-pref="fingerprint"></label>
+          <label class="option"><span>Reject cookie banners<span class="desc">When a site shows a cookie banner from one of the common consent tools, Onyx presses its "reject" button for you.</span></span><input type="checkbox" class="switch" data-pref="cookieBanners"></label>
+          <label class="option"><span>HTTPS only<span class="desc">Open every site over an encrypted connection, and warn before loading one that doesn't offer it.</span></span><input type="checkbox" class="switch" data-pref="httpsOnly"></label>
           <label class="option"><span>Send Global Privacy Control<span class="desc">Tells sites not to sell or share your data. Some places, like California, make this legally binding.</span></span><input type="checkbox" class="switch" data-pref="gpc"></label>
         </div>
         <h2 style="margin-top:14px"><i data-icon="blocked"></i>Sites with Shields off</h2>
@@ -156,7 +159,7 @@
           <div class="option"><span>Open a new instance<span class="desc">Ctrl+Alt+Q opens another Onyx window with its own logins, cookies, history and passwords. Without proxies it uses your normal internet connection, so sites see the same IP address.</span></span><button class="btn" id="newInstance">Open</button></div>
           <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor), <b>http://proxy.example.com:8080</b> or, with a login, <b>http://user:password@proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Passwords are kept in your system keyring, not in Onyx's files; only http:// proxies can take one.</span></span></div>
           <textarea id="proxies" spellcheck="false" placeholder="socks5://127.0.0.1:9050"></textarea>
-          <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="saveProxies">Save</button></div>
+          <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="testProxies">Test</button><button class="btn" id="saveProxies">Save</button></div>
         </div>
       </section>
 

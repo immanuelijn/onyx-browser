@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.7.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.8.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="#mac"><img src="https://img.shields.io/badge/Mac-download-3a3a3c?style=for-the-badge&logo=apple&logoColor=white" alt="Mac: download"></a>
   <a href="#linux"><img src="https://img.shields.io/badge/Linux-download-3a3a3c?style=for-the-badge&logo=linux&logoColor=white" alt="Linux: download"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.1.7-The_Release-d6a748?style=for-the-badge" alt="Version 1.1.7, The Release"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/v1.1.8-The_Release-d6a748?style=for-the-badge" alt="Version 1.1.8, The Release"></a>
   <a href="promo/onyx-promo.mp4"><img src="https://img.shields.io/badge/Watch_the_film-43_s-d6a748?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the 43 second promo film"></a>
 </p>
 
@@ -61,8 +61,8 @@
 
 Windows 10 or 11, 64-bit (x64). Windows 7, 8 and 32-bit Windows are not supported: Onyx runs on Chromium 158, which needs Windows 10. On Windows on ARM, Onyx runs through Windows' built-in x64 emulation.
 
-1. Download **[Onyx-Setup-1.1.7.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.7.exe)** (192 MB) and run it.
-   SHA-256: `f1fe617bc6ab1203958958794178b102d58fc3fc15eee5647df66a638b2004fe`
+1. Download **[Onyx-Setup-1.1.8.exe](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.8.exe)** (192 MB) and run it.
+   SHA-256: `cd1a06235905e079d6777ad387c5da6c51d297d746d173a747274e6d34bc43e5`
 2. Windows SmartScreen will probably show a blue "Windows protected your PC" warning: click **More info → Run anyway**. It appears for every new app that isn't code-signed with a paid certificate; Onyx isn't, yet.
 3. Click **Install Onyx**, then **Open Onyx**.
 
@@ -76,8 +76,8 @@ Setup uses Windows' built-in WebView2 for its window. On the rare PC without it,
 
 The Mac version is early: it builds, but hasn't been tried on a real Mac yet. It needs macOS 13 Ventura or newer (Onyx's Chromium 158 engine doesn't run on older versions). Download the zip for your Mac:
 
-- **Apple silicon** (M1 and newer): [Onyx-Setup-1.1.7-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.7-mac-arm64.zip)
-- **Intel:** [Onyx-Setup-1.1.7-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.7-mac-x86_64.zip)
+- **Apple silicon** (M1 and newer): [Onyx-Setup-1.1.8-mac-arm64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.8-mac-arm64.zip)
+- **Intel:** [Onyx-Setup-1.1.8-mac-x86_64.zip](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-Setup-1.1.8-mac-x86_64.zip)
 
 (Not sure which? Apple menu → About This Mac: "Chip" means Apple silicon, "Processor" means Intel.)
 
@@ -91,7 +91,7 @@ On a Mac, shortcuts use ⌘ where Windows uses Ctrl (⌘T, ⌘W, ⌘L…), back 
 
 For 64-bit Linux with glibc 2.35 or newer: Arch and Arch-based setups like Omarchy, Fedora, Debian 12, Ubuntu 22.04 and newer. Onyx runs natively on Wayland (Hyprland, GNOME, KDE) and on X11, and picks the right one itself.
 
-Download **[Onyx-1.1.7-linux-x86_64.tar.gz](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-1.1.7-linux-x86_64.tar.gz)**, then:
+Download **[Onyx-1.1.8-linux-x86_64.tar.gz](https://github.com/immanuelijn/onyx-browser/releases/latest/download/Onyx-1.1.8-linux-x86_64.tar.gz)**, then:
 
 ```bash
 tar xzf Onyx-*-linux-x86_64.tar.gz

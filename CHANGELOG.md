@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.8
+
+**New**
+- **Search tabs** (Ctrl+Shift+A, or the menu): type to filter your open tabs, Enter to jump to one.
+- **Reader view** (F9): shows just the article, as clean readable text. Press again to get the page back.
+- **Screenshot of the whole page** (Ctrl+Shift+S): saved as a PNG in Downloads.
+- **Check for leaked passwords** (Settings → Passwords): asks haveibeenpwned.com whether saved passwords are in known leaks. Only the first 5 characters of each password's SHA-1 hash are sent.
+- **HTTPS only** (Settings → Shields, off by default): every site opens encrypted, with a warning when it can't.
+- **Reject cookie banners** (on by default): Onyx presses "reject" on banners from the common consent tools and notes it in the activity feed.
+- **Any page in the side panel**: "Show this page in the side panel" in the menu and "Open link in side panel" on links, for two pages side by side.
+- **Activity feed**: a report card (grade, trackers, fingerprinting reads, tabs opened) and "Save this report".
+- **Test proxies** (Settings → Instances): shows which proxies answer and how fast.
+
 ## 1.1.7
 
 **New**

@@ -13,7 +13,7 @@ const ENGINE_NOTES = {
 };
 
 const KEYS = [
-  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['New instance (own logins, own proxy)', 'Ctrl+Alt+Q'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
+  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['New instance (own logins, own proxy)', 'Ctrl+Alt+Q'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Search tabs', 'Ctrl+Shift+A'], ['Reader view', 'F9'], ['Screenshot of the page', 'Ctrl+Shift+S'],
   ['Next / previous tab', 'Ctrl+Tab', 'Ctrl+Shift+Tab'], ['Go to tab 1–8 / last tab', 'Ctrl+1…8', 'Ctrl+9'],
   ['Address bar', 'Ctrl+L', 'Alt+D'], ['Find on page', 'Ctrl+F'], ['Next / previous match', 'F3', 'Shift+F3'],
   ['Bookmark page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Bookmarks', 'Ctrl+Shift+O'], ['Downloads', 'Ctrl+J'],
@@ -196,6 +196,20 @@ $('checkUpdate').onclick = () => current && showUpdate(true);
 window.onyxReceive = (kind, data) => {
   if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
+  if (kind === 'breach') {
+    const site = (s) => s.replace(/^https?:\/\//, '');
+    const failed = data.failed ? ` ${data.failed} could not be checked (no connection to the service). Try again later.` : '';
+    $('breachStatus').textContent = !data.checked ? 'No saved passwords to check.'
+      : data.failed >= data.checked ? 'Couldn\'t reach haveibeenpwned.com, so nothing was checked. Try again later.'
+      : data.leaked.length
+        ? `Found in known leaks, change these: ${data.leaked.map((l) => `${site(l.site)}${l.user ? ` (${l.user})` : ''}, seen ${l.seen.toLocaleString()} times`).join('; ')}.${failed}`
+        : `Checked ${data.checked - data.failed} saved ${data.checked - data.failed === 1 ? 'password' : 'passwords'}: none found in known leaks.${failed}`;
+  }
+  if (kind === 'proxy-test') {
+    $('proxyStatus').textContent = data.length
+      ? data.map((p) => `${p.proxy.replace(/^.*@/, '').replace(/^\w+:\/\//, '')}: ${p.ok ? `answers in ${p.ms} ms` : `can't connect (${p.error})`}`).join(' · ')
+      : 'No proxies saved yet.';
+  }
   if (kind === 'permissions') {
     $('sitePermissions').replaceChildren(...data.map(({ site, list }) => {
       const row = el('div', 'option');
@@ -244,4 +258,6 @@ onyxSend('data', 'about');
 onyxSend('data', 'passwords');
 onyxSend('data', 'proxies');
 onyxSend('data', 'permissions');
+$('breachCheck').onclick = () => { $('breachStatus').textContent = 'Checking…'; onyxSend('breach-check'); };
+$('testProxies').onclick = () => { $('proxyStatus').textContent = 'Testing…'; onyxSend('test-proxies'); };
 document.querySelector('[data-pref="updates"]').addEventListener('change', () => current && showUpdate(false));

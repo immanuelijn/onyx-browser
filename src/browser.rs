@@ -88,6 +88,8 @@ pub struct State {
     permission: Option<(String, String, bool, PermissionAnswer)>,
     /// The "open a new tab?" question on screen: site, address, from a private tab.
     popup_ask: Option<(String, String, bool)>,
+    /// Keeps the screenshot's DevTools observer alive.
+    shot: Option<Registration>,
     /// The open dialog's drawing code, replayed if dialog.html wasn't loaded yet when it was sent.
     dialog_code: String,
     search: String,
@@ -912,6 +914,142 @@ pub fn permission_dismissed() {
     }
 }
 
+// ---------- Leaked passwords ----------
+
+thread_local! {
+    /// The check in progress: lookups still out, passwords checked, lookups that failed, leaked logins.
+    static BREACH: RefCell<Option<(Vec<Urlrequest>, usize, usize, usize, Vec<Value>)>> = const { RefCell::new(None) };
+}
+
+wrap_urlrequest_client! {
+    struct BreachClient {
+        // (rest of the password's hash, site, username) for the saved logins that share this lookup.
+        logins: Vec<(String, String, String)>,
+        body: std::rc::Rc<RefCell<Vec<u8>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, _request: Option<&mut Urlrequest>, data: *const u8, len: usize) {
+            let mut body = self.body.borrow_mut();
+            if !data.is_null() && len > 0 && body.len() + len <= 1024 * 1024 {
+                body.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+            }
+        }
+        fn on_request_complete(&self, _request: Option<&mut Urlrequest>) {
+            let body = self.body.borrow();
+            let text = String::from_utf8_lossy(&body);
+            let counts = leak_counts(&text, self.logins.iter().map(|l| l.0.as_str()));
+            let done = BREACH.with(|b| {
+                let mut check = b.borrow_mut();
+                let (_, waiting, _, failed, leaked) = check.as_mut()?;
+                *waiting -= 1;
+                if !text.contains(':') {
+                    *failed += self.logins.len(); // no answer from the service
+                }
+                for ((_, site, user), seen) in self.logins.iter().zip(counts) {
+                    if seen > 0 {
+                        leaked.push(json!({ "site": site, "user": user, "seen": seen }));
+                    }
+                }
+                if *waiting == 0 { check.take() } else { None }
+            });
+            if let Some((_, _, checked, failed, leaked)) = done {
+                settings_js("breach", json!({ "checked": checked, "failed": failed, "leaked": leaked }));
+            }
+        }
+    }
+}
+
+/// How often each hash ending shows up in a pwnedpasswords range answer ("ENDING:COUNT" lines).
+fn leak_counts<'a>(answer: &str, endings: impl Iterator<Item = &'a str>) -> Vec<u64> {
+    endings
+        .map(|ending| {
+            answer.lines().find_map(|line| line.trim().split_once(':').filter(|(e, _)| e.eq_ignore_ascii_case(ending))?.1.parse().ok()).unwrap_or(0)
+        })
+        .collect()
+}
+
+/// Settings → Passwords → Check: asks haveibeenpwned.com which saved passwords are in known leaks.
+/// Only the first 5 characters of each password's SHA-1 hash leave this computer (k-anonymity), in a
+/// request without cookies; the answer lists thousands of endings and the match is made here.
+fn check_breaches() {
+    use sha1::{Digest, Sha1};
+    if BREACH.with(|b| b.borrow().is_some()) {
+        return;
+    }
+    let mut lookups: std::collections::HashMap<String, Vec<(String, String, String)>> = Default::default();
+    let mut checked = 0;
+    for login in passwords::all() {
+        let Some(password) = passwords::password(login.id) else { continue };
+        let hash: String = Sha1::digest(password.as_bytes()).iter().map(|b| format!("{b:02X}")).collect();
+        lookups.entry(hash[..5].to_string()).or_default().push((hash[5..].to_string(), login.origin, login.username));
+        checked += 1;
+    }
+    if lookups.is_empty() {
+        return settings_js("breach", json!({ "checked": 0, "failed": 0, "leaked": [] }));
+    }
+    let waiting = lookups.len();
+    let requests = lookups
+        .into_iter()
+        .filter_map(|(start, logins)| {
+            let request = request_create()?;
+            request.set_url(Some(&CefString::from(format!("https://api.pwnedpasswords.com/range/{start}").as_str())));
+            request.set_method(Some(&CefString::from("GET")));
+            request.set_header_by_name(Some(&CefString::from("Add-Padding")), Some(&CefString::from("true")), 1);
+            request.set_flags(1 | 4); // no cache, no stored credentials
+            let mut client = BreachClient::new(logins, std::rc::Rc::new(RefCell::new(Vec::new())));
+            urlrequest_create(Some(&mut request.clone()), Some(&mut client), None)
+        })
+        .collect();
+    BREACH.with(|b| *b.borrow_mut() = Some((requests, waiting, checked, 0, Vec::new())));
+}
+
+// ---------- Screenshots ----------
+
+const SHOT_ID: i32 = 7301;
+
+wrap_dev_tools_message_observer! {
+    struct ShotObserver;
+
+    impl DevToolsMessageObserver {
+        /// The picture arrives as base64 in DevTools' answer: saved as a PNG in Downloads.
+        fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, message_id: ::std::os::raw::c_int, success: ::std::os::raw::c_int, result: Option<&[u8]>) {
+            use base64::{Engine as _, prelude::BASE64_STANDARD};
+            if message_id != SHOT_ID {
+                return;
+            }
+            let png = result
+                .filter(|_| success != 0)
+                .and_then(|r| serde_json::from_slice::<Value>(r).ok())
+                .and_then(|v| BASE64_STANDARD.decode(v["data"].as_str()?).ok());
+            let dir = app::downloads_dir();
+            let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let file = dir.join(format!("Onyx-screenshot-{seconds}.png"));
+            let saved = png.and_then(|bytes| {
+                std::fs::create_dir_all(&dir).ok()?;
+                std::fs::write(&file, bytes).ok()
+            });
+            let message = match saved {
+                Some(()) => format!("Screenshot saved: {}", file.display()),
+                None => "Couldn't take a screenshot of this page".to_string(),
+            };
+            client::ui_task(move || toast(&message));
+        }
+    }
+}
+
+/// Saves a picture of the whole page in the active tab (not just the part on screen).
+fn screenshot() {
+    let Some(host) = active_browser().and_then(|b| b.host()) else { return };
+    let Some(mut params) = dictionary_value_create() else { return };
+    params.set_string(Some(&CefString::from("format")), Some(&CefString::from("png")));
+    params.set_bool(Some(&CefString::from("captureBeyondViewport")), 1);
+    // The registration must live until the answer comes; the next screenshot replaces it.
+    let registration = host.add_dev_tools_message_observer(Some(&mut ShotObserver::new()));
+    with(|s| s.shot = registration);
+    host.execute_dev_tools_method(SHOT_ID, Some(&CefString::from("Page.captureScreenshot")), Some(&mut params));
+}
+
 // ---------- Pages opening tabs ----------
 
 const TABS_KEY: &str = "tabs";
@@ -957,6 +1095,24 @@ fn answer_popup(allow: bool, remember: bool) {
     hide_dialog();
     if allow && (url.starts_with("https://") || url.starts_with("http://")) {
         open_tab(&url, private, None, true);
+    }
+}
+
+/// Milliseconds a proxy ("scheme://[user@]host:port") takes to accept a connection.
+fn test_proxy(line: &str) -> Result<u128, String> {
+    use std::net::ToSocketAddrs;
+    let address = line.split_once("://").map_or(line, |(_, rest)| rest).rsplit('@').next().unwrap_or_default();
+    let addr = address.to_socket_addrs().map_err(|_| "address not found".to_string())?.next().ok_or("address not found")?;
+    let start = Instant::now();
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4)).map_err(|e| e.to_string())?;
+    Ok(start.elapsed().as_millis())
+}
+
+/// Answers a Settings page, wherever it is open, when the asking page isn't at hand any more.
+fn settings_js(kind: &str, data: Value) {
+    let pages: Vec<Browser> = with(|s| s.tabs.iter().filter(|t| t.url.contains("/ui/settings.html")).filter_map(|t| t.view.browser()).collect());
+    for page in pages {
+        reply(&page, kind, data.clone());
     }
 }
 
@@ -1713,6 +1869,15 @@ fn apply_prefs(json: &str) {
         fp_off: prefs["fpOff"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect(),
         seed: shields::session_seed(),
     };
+    shields::REJECT_BANNERS.store(prefs["cookieBanners"].as_bool().unwrap_or(true), Ordering::Relaxed);
+    // Chromium's own HTTPS-first mode: plain http pages are tried over https first and warned about.
+    if let (Some(context), Some(mut on)) = (request_context_get_global_context(), value_create()) {
+        on.set_bool(prefs["httpsOnly"].as_bool().unwrap_or(false) as i32);
+        let mut error = CefString::from("");
+        if context.set_preference(Some(&CefString::from("https_only_mode_enabled")), Some(&mut on), Some(&mut error)) == 0 {
+            eprintln!("Onyx: could not set HTTPS-only mode: {error}");
+        }
+    }
     let changed = config != shields::config();
     shields::set_config(config);
     static FIRST_PREFS: std::sync::Once = std::sync::Once::new();
@@ -2169,6 +2334,34 @@ pub fn command(line: &str, source: Option<Browser>) {
         "dialog-close" => hide_dialog(),
         "popup-allow" => answer_popup(true, arg == "1"),
         "popup-block" => answer_popup(false, arg == "1"),
+        "breach-check" => check_breaches(),
+        "screenshot" => screenshot(),
+        "search-tabs" => {
+            let tabs: Vec<Value> = with(|s| s.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "private": t.private })).collect());
+            show_dialog(560, 460, &format!("onyxDialog.tabs({})", json!(tabs)));
+        }
+        "reader" => {
+            if let Some(frame) = active.as_ref().and_then(|b| b.main_frame()).filter(|f| CefString::from(&f.url()).to_string().starts_with("http")) {
+                frame.execute_java_script(Some(&CefString::from(include_str!("reader.js"))), Some(&CefString::from("")), 0);
+            }
+        }
+        "panel-page" => {
+            let url = active.as_ref().and_then(|b| b.main_frame()).map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
+            if url.starts_with("http") {
+                toggle_panel(&url);
+            }
+        }
+        "test-proxies" => {
+            // Can each proxy be reached, and how fast does it answer? Off the UI thread: a dead one takes seconds.
+            let proxies = crate::app::proxy_list();
+            std::thread::spawn(move || {
+                let results: Vec<Value> = proxies.iter().map(|line| match test_proxy(line) {
+                    Ok(ms) => json!({ "proxy": line, "ok": true, "ms": ms }),
+                    Err(e) => json!({ "proxy": line, "ok": false, "error": e }),
+                }).collect();
+                client::ui_task(move || settings_js("proxy-test", json!(results)));
+            });
+        }
         "permission-allow" => answer_permission(true),
         "permission-block" => answer_permission(false),
         "permission-forget" => {
@@ -2417,6 +2610,13 @@ mod tests {
         assert_eq!(ddg("  wikipedia.org  "), "https://wikipedia.org");
         assert_eq!(to_url("rust", "brave"), "https://search.brave.com/search?q=rust");
         assert_eq!(to_url("rust", "startpage"), "https://www.startpage.com/do/search?q=rust");
+    }
+
+    #[test]
+    fn leaked_passwords_are_matched_by_hash_ending() {
+        let answer = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\nABCDEF0123456789ABCDEF0123456789ABC:0\r\n";
+        let counts = leak_counts(answer, ["1e4c9b93f3f0682250b6cf8331b7ee68fd8", "ABCDEF0123456789ABCDEF0123456789ABC", "FFFF"].into_iter());
+        assert_eq!(counts, vec![9545824, 0, 0]);
     }
 
     #[test]

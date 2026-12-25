@@ -17,6 +17,10 @@
   li p { margin: 2px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
   li code { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: rgba(255,255,255,.06); color: #c2cdff; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   body.nocode li code { display: none; }
+  #card { margin-top: 10px; padding: 8px 10px; border-radius: 4px; background: rgba(255,255,255,.06); color: var(--text); }
+  #card b { font-size: 15px; margin-right: 6px; }
+  #export { margin-top: 10px; padding: 6px 10px; border: 1px solid rgba(255,255,255,.16); border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  #export:hover { background: rgba(255,255,255,.08); }
   .empty { padding: 28px 14px; color: #8e8e93; text-align: center; }
 </style>
 </head>
@@ -24,7 +28,9 @@
   <header>
     <h1>Activity</h1>
     <p id="site"></p>
+    <p id="card" hidden></p>
     <label class="check"><input type="checkbox" id="showCode" checked>Show the code behind each line</label>
+    <button id="export" hidden>Save this report…</button>
   </header>
   <ol id="events" aria-live="polite"></ol>
   <script src="onyx.js"></script>
@@ -32,6 +38,14 @@
     // What the page in the tab you are looking at tried to do (activity.rs), newest first, refreshed every second.
     const $ = (id) => document.getElementById(id);
     let drawn = '';
+    let last = { site: '', events: [] };
+    $('export').onclick = () => {
+      const lines = last.events.map((e) => `${new Date(e.at).toISOString()}  ${e.what}${e.times > 1 ? ` (${e.times} times)` : ''}${e.code ? `\n    ${e.code.replace(/\n/g, '\n    ')}` : ''}`);
+      const text = `Onyx activity report for ${last.site}\nGrade ${$('card').firstChild.textContent}: ${$('card').lastChild.textContent}\n\n${lines.join('\n')}\n`;
+      const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: `onyx-activity-${last.site || 'page'}.txt` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    };
     $('showCode').checked = localStorage.getItem('onyx-activity-code') !== '0';
     const codeShown = () => document.body.classList.toggle('nocode', !$('showCode').checked);
     $('showCode').onchange = () => { localStorage.setItem('onyx-activity-code', $('showCode').checked ? '1' : '0'); codeShown(); };
@@ -41,6 +55,18 @@
       const now = JSON.stringify(data);
       if (now === drawn) return; // nothing new: keep the scroll position and any selected text
       drawn = now;
+      last = data;
+      // Report card: what kind of things the site tried, and a grade for how it treats you.
+      const count = (start) => data.events.filter((e) => e.what.startsWith(start)).reduce((n, e) => n + e.times, 0);
+      const trackers = count('Tried to load an ad or tracker');
+      const prints = count('Read back a drawing') + count('Read generated sound') + count('Asked which graphics');
+      const popups = count('Tried to open a new tab');
+      const points = Math.min(trackers, 20) + prints * 5 + popups * 2;
+      const grade = points === 0 ? 'A' : points <= 4 ? 'B' : points <= 12 ? 'C' : points <= 25 ? 'D' : 'F';
+      $('card').hidden = $('export').hidden = !data.events.length;
+      $('card').setAttribute('aria-label', `Grade ${grade}`);
+      $('card').replaceChildren(Object.assign(document.createElement('b'), { textContent: grade }),
+        `${trackers} ads or trackers blocked, ${prints} fingerprinting ${prints === 1 ? 'read' : 'reads'}, ${popups} ${popups === 1 ? 'tab' : 'tabs'} it tried to open`);
       $('site').textContent = data.site ? `What ${data.site} is doing in this tab` : 'Open a website to see what it does.';
       if (!data.events.length) {
         const empty = document.createElement('li');

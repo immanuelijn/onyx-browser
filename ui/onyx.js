@@ -12,7 +12,7 @@ const PREF_DEFAULTS = {
   clock: true, clock24: false, seconds: false, greeting: true, searchBox: true, stats: true,
   shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
   sidebar: true, bookmarksBar: true, simple: false, reduceMotion: false, savePasswords: true,
-  updates: true, searchSuggest: true,
+  updates: true, searchSuggest: true, cookieBanners: true, httpsOnly: false,
 };
 
 const SEARCH_ENGINES = {

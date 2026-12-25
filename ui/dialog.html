@@ -60,6 +60,12 @@
   @keyframes spin { to { rotate: 1turn; } }
   .done { color: var(--low) !important; }
   .error { color: #ff6961 !important; }
+  #tabFilter { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 4px; background: rgba(255,255,255,.06); color: inherit; font: inherit; outline: none; }
+  #tabFilter:focus { border-color: var(--accent); }
+  #tabList { margin-top: 10px; max-height: 330px; overflow-y: auto; }
+  #tabList div { padding: 8px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tabList div.sel { background: rgba(255,255,255,.1); }
+  #tabList small { display: block; color: #8e8e93; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -117,6 +123,11 @@
       <button class="secondary" id="popupBlock">Block</button>
       <button class="primary" id="popupAllow">Allow</button>
     </div>
+  </div>
+
+  <div class="card" id="tabs" role="dialog" aria-label="Search tabs">
+    <input id="tabFilter" type="search" placeholder="Search open tabs" aria-label="Search open tabs" autocomplete="off" spellcheck="false">
+    <div id="tabList" role="listbox"></div>
   </div>
 
   <script src="onyx.js"></script>
@@ -190,7 +201,49 @@
     $('popupAllow').onclick = () => onyxSend('popup-allow', $('popupRemember').checked ? '1' : '0');
     $('popupBlock').onclick = () => onyxSend('popup-block', $('popupRemember').checked ? '1' : '0');
 
+    // Tab search: type to filter, arrows to move, Enter to go to the tab.
+    let allTabs = [];
+    let picked = 0;
+    const shownTabs = () => {
+      const q = $('tabFilter').value.trim().toLowerCase();
+      return allTabs.filter((t) => !q || `${t.title} ${t.url}`.toLowerCase().includes(q));
+    };
+    const goToTab = (tab) => { if (tab) { onyxSend('activate', tab.id); onyxSend('dialog-close'); } };
+    function drawTabs() {
+      const list = shownTabs();
+      picked = Math.min(picked, Math.max(0, list.length - 1));
+      $('tabList').replaceChildren(...list.map((tab, i) => {
+        const row = document.createElement('div');
+        row.className = i === picked ? 'sel' : '';
+        row.setAttribute('role', 'option');
+        row.textContent = (tab.private ? 'Private: ' : '') + (tab.title || tab.url);
+        const address = document.createElement('small');
+        address.textContent = tab.url.startsWith('http') ? tab.url : '';
+        row.append(address);
+        row.onclick = () => goToTab(tab);
+        return row;
+      }));
+      const sel = $('tabList').querySelector('.sel');
+      if (sel) sel.scrollIntoView({ block: 'nearest' });
+    }
+    $('tabFilter').oninput = () => { picked = 0; drawTabs(); };
+    $('tabFilter').onkeydown = (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        picked = Math.max(0, Math.min(shownTabs().length - 1, picked + (e.key === 'ArrowDown' ? 1 : -1)));
+        drawTabs();
+        e.preventDefault();
+      } else if (e.key === 'Enter') goToTab(shownTabs()[picked]);
+    };
+
     window.onyxDialog = {
+      tabs(list) {
+        allTabs = list;
+        picked = 0;
+        $('tabFilter').value = '';
+        drawTabs();
+        show('tabs');
+        $('tabFilter').focus();
+      },
       // A page tries to open another tab or window. With the box ticked, the answer sticks for the site.
       popup({ site, url, openable }) {
         $('popupTitle').textContent = `${site.replace(/^https?:\/\//, '')} wants to open a new tab`;

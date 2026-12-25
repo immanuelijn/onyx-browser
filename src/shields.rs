@@ -322,6 +322,8 @@ fn decode_data_url(url: &str) -> Option<(String, Vec<u8>)> {
 
 /// Console prefix the page script uses to send class and id names back for generic hiding.
 pub const COSMETIC_PREFIX: &str = "onyx-cosmetic:";
+/// Settings → "Reject cookie banners": pages get the banner clicker in PAGE_JS.
+pub static REJECT_BANNERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// One CSS rule per selector: a single invalid selector would void a combined rule.
 fn hide_css<'a>(selectors: impl IntoIterator<Item = &'a String>) -> String {
@@ -338,7 +340,8 @@ pub fn page_scripts(url: &str, top_frame: bool) -> Option<(String, String)> {
     let resources = engine.url_cosmetic_resources(url);
     let css = serde_json::to_string(&hide_css(&resources.hide_selectors)).ok()?;
     let generic = top_frame && !resources.generichide;
-    let setup = format!("(function () {{ {PAGE_JS} }})({css}, {generic}, {prefix});", prefix = serde_json::to_string(COSMETIC_PREFIX).ok()?);
+    let banners = REJECT_BANNERS.load(std::sync::atomic::Ordering::Relaxed);
+    let setup = format!("(function () {{ {PAGE_JS} }})({css}, {generic}, {prefix}, {banners});", prefix = serde_json::to_string(COSMETIC_PREFIX).ok()?);
     Some((setup, resources.injected_script))
 }
 
@@ -354,8 +357,27 @@ pub fn generic_css(page_url: &str, classes: &[String], ids: &[String]) -> String
 
 /// Adds the hiding styles, then (top frame only) reports new class and id names as the page changes.
 const PAGE_JS: &str = r#"
-const [css, generic, prefix] = arguments;
+const [css, generic, prefix, banners] = arguments;
 if (window.__onyxShields) return;
+if (banners) {
+  // Cookie banners: press the "reject" button of the common consent tools, once it shows.
+  // shortcut: known buttons only (never guessed from text, so nothing else gets clicked); add selectors as tools appear.
+  const REJECT = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#CybotCookiebotDialogBodyButtonDecline',
+    '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll', '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing',
+    'button[data-testid="uc-deny-all-button"]', '.cmpboxbtnno', '.qc-cmp2-summary-buttons button[mode="secondary"]',
+    'button.fc-cta-do-not-consent', '[data-cookiefirst-action="reject"]', '.cky-btn-reject', '.osano-cm-denyAll',
+    '.cc-deny', '#W0wltc', 'button[data-cookiebanner="accept_only_essential_button"]'];
+  const say = console.log.bind(console);
+  let tries = 0;
+  const timer = setInterval(() => {
+    const button = REJECT.map((s) => document.querySelector(s)).find((b) => b && b.offsetParent);
+    if (button) {
+      button.click();
+      say('onyx-activity:' + JSON.stringify({ w: 'Showed a cookie banner. Onyx pressed "reject" for you.', c: 'document.querySelector(' + JSON.stringify(REJECT.find((s) => button.matches(s))) + ').click()' }));
+    }
+    if (button || ++tries > 30) clearInterval(timer);
+  }, 500);
+}
 window.__onyxShields = (text) => {
   if (!text) return;
   const style = document.createElement('style');
