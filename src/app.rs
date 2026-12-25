@@ -347,6 +347,39 @@ pub fn set_privacy_prefs(context: &RequestContext) {
     set("webrtc.ip_handling_policy", text(if behind_proxy { "disable_non_proxied_udp" } else { "default_public_interface_only" }));
 }
 
+/// Settings → "Play protected video (DRM)": a marker file, because this is read before any page exists.
+pub fn drm_enabled() -> bool {
+    onyx_dir().join("drm-on").exists()
+}
+
+pub fn set_drm(on: bool) {
+    let marker = onyx_dir().join("drm-on");
+    let _ = if on { std::fs::write(marker, "") } else { std::fs::remove_file(marker) };
+}
+
+/// Folders of unpacked extensions to load at start (Onyx/extensions.txt, one per line).
+pub fn extension_list() -> Vec<String> {
+    let text = std::fs::read_to_string(onyx_dir().join("extensions.txt")).unwrap_or_default();
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
+/// Saves the extension folders; returns the lines that were left out, with the reason.
+pub fn set_extension_list(text: &str) -> Vec<String> {
+    let (mut good, mut bad) = (Vec::new(), Vec::new());
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.contains(',') {
+            bad.push(format!("{line}: the folder name can't contain a comma"));
+        } else if !std::path::Path::new(line).join("manifest.json").is_file() {
+            bad.push(format!("{line}: no manifest.json in this folder"));
+        } else if !good.iter().any(|g| g == line) {
+            good.push(line.to_string());
+        }
+    }
+    let _ = std::fs::create_dir_all(onyx_dir());
+    let _ = std::fs::write(onyx_dir().join("extensions.txt"), good.join("\n"));
+    bad
+}
+
 wrap_app! {
     pub struct OnyxApp;
 
@@ -355,10 +388,20 @@ wrap_app! {
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let (true, Some(cmd)) = (process_type.is_none_or(|t| t.to_string().is_empty()), command_line) else { return };
             // Chromium's own background traffic (component updates, clock checks, reports to Google): off.
+            // With DRM turned on in Settings, Chromium's component updater must run: it fetches Google's Widevine.
+            let drm = drm_enabled();
             for switch in ["disable-background-networking", "disable-component-update", "disable-domain-reliability", "no-pings"] {
-                cmd.append_switch(Some(&CefString::from(switch)));
+                if !(drm && switch.starts_with("disable-background") || drm && switch == "disable-component-update") {
+                    cmd.append_switch(Some(&CefString::from(switch)));
+                }
             }
-            cmd.append_switch_with_value(Some(&CefString::from("disable-features")), Some(&CefString::from("NetworkTimeServiceQuerying")));
+            let mut off = String::from("NetworkTimeServiceQuerying");
+            let extensions = extension_list();
+            if !extensions.is_empty() {
+                off.push_str(",DisableLoadExtensionCommandLineSwitch");
+                cmd.append_switch_with_value(Some(&CefString::from("load-extension")), Some(&CefString::from(extensions.join(",").as_str())));
+            }
+            cmd.append_switch_with_value(Some(&CefString::from("disable-features")), Some(&CefString::from(off.as_str())));
             if let Some((_, Some(proxy))) = instance() {
                 cmd.append_switch_with_value(Some(&CefString::from("proxy-server")), Some(&CefString::from(proxy)));
             }

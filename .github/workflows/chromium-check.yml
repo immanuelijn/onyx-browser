@@ -1,0 +1,26 @@
+# Every Monday: is there a newer CEF (Chromium) than the one Onyx is built on? If so, open an issue,
+# because Chromium's security fixes only reach Onyx when it moves to the newer version.
+name: Check for a newer Chromium
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          have=$(grep -m1 '^cef = ' Cargo.toml | grep -o '[0-9][0-9.]*')
+          latest=$(curl -sS -A "onyx-browser-version-check" https://crates.io/api/v1/crates/cef | jq -r '.crate.max_stable_version' | cut -d+ -f1)
+          echo "Onyx is on CEF $have; the newest is $latest."
+          [ -n "$latest" ] && [ "$latest" != "null" ] || exit 1
+          [ "$have" = "$latest" ] && exit 0
+          title="Move Onyx to CEF $latest (Chromium security fixes)"
+          gh issue list --state open --search "$title in:title" --json number --jq 'length' | grep -qx 0 || exit 0
+          gh issue create --title "$title" --body "Onyx is built on CEF $have and CEF $latest is out. Chromium's security fixes reach Onyx only when the cef version in Cargo.toml is raised and a new release is made."

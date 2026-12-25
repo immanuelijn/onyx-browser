@@ -53,6 +53,7 @@
     <a href="#appearance"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Appearance</a>
     <a href="#sidebar"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>Sidebar</a>
     <a href="#privacy"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>Privacy and data</a>
+    <a href="#extensions"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Extensions</a>
     <a href="#instances"><svg viewBox="0 0 16 16"><rect x="2" y="4" width="9" height="8" rx="1.5"/><path d="M5 4V2.5h9v8h-3"/></svg>Instances</a>
     <a href="#keys"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.5M6.5 7h.5M9 7h.5M11.5 7h.5M5 9.5h6"/></svg>Shortcuts</a>
     <a href="#about"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01"/></svg>About Onyx</a>
@@ -109,6 +110,7 @@
           <label class="option"><span>Block fingerprinting<span class="desc">Sites get slightly made-up values for the things trackers measure to recognize your computer (canvas and WebGL drawing, audio, graphics card, processor cores), different for every site and every time Onyx starts. Turn it off for one site from the shield.</span></span><input type="checkbox" class="switch" data-pref="fingerprint"></label>
           <label class="option"><span>Reject cookie banners<span class="desc">When a site shows a cookie banner from one of the common consent tools, Onyx presses its "reject" button for you.</span></span><input type="checkbox" class="switch" data-pref="cookieBanners"></label>
           <label class="option"><span>HTTPS only<span class="desc">Open every site over an encrypted connection, and warn before loading one that doesn't offer it.</span></span><input type="checkbox" class="switch" data-pref="httpsOnly"></label>
+          <label class="option"><span>Play protected video (DRM)<span class="desc">Needed for Netflix, Disney+ and similar. Onyx then lets Chromium download Google's Widevine module and check Google for its updates, which it otherwise never does. Takes effect after restarting Onyx (twice the first time). Sites that also need H.264 video still won't play.</span></span><input type="checkbox" class="switch" id="drm"></label>
           <label class="option"><span>Send Global Privacy Control<span class="desc">Tells sites not to sell or share your data. Some places, like California, make this legally binding.</span></span><input type="checkbox" class="switch" data-pref="gpc"></label>
         </div>
         <h2 style="margin-top:14px"><i data-icon="blocked"></i>Sites with Shields off</h2>
@@ -142,6 +144,7 @@
       <section id="privacy">
         <h2><i data-icon="lock"></i>Privacy and data</h2>
         <div class="card glass">
+          <div class="option"><span>Back up bookmarks and settings<span class="desc">Saves your bookmarks, settings, sidebar sites and shortcuts in one file, encrypted with a password you choose. Keep it in a cloud folder to carry them to another computer, and restore it there. Not saved passwords, history or open tabs.</span></span><input type="password" id="backupPassword" placeholder="Backup password" autocomplete="new-password" aria-label="Backup password"><button class="btn" id="backupSave">Back up…</button><button class="btn" id="backupLoad">Restore…</button><input type="file" id="backupFile" accept=".onyxbackup" hidden></div>
           <div class="option"><span>Clear browsing history<span class="desc">Every page in History. Bookmarks stay.</span></span><button class="btn danger" id="clearHistory">Clear…</button></div>
           <div class="option"><span>Clear cookies and cache<span class="desc">Signs you out of websites.</span></span><button class="btn danger" id="clearData">Clear…</button></div>
           <div class="option"><span>Clear saved site icons<span class="desc">Onyx keeps the icons of sites you visit, so the new tab page, sidebar and bookmarks bar can show them without contacting the sites.</span></span><button class="btn danger" id="clearIcons">Clear…</button></div>
@@ -160,6 +163,15 @@
           <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor), <b>http://proxy.example.com:8080</b> or, with a login, <b>http://user:password@proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Passwords are kept in your system keyring, not in Onyx's files; only http:// proxies can take one.</span></span></div>
           <textarea id="proxies" spellcheck="false" placeholder="socks5://127.0.0.1:9050"></textarea>
           <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="testProxies">Test</button><button class="btn" id="saveProxies">Save</button></div>
+        </div>
+      </section>
+
+      <section id="extensions">
+        <h2><i data-icon="apps"></i>Extensions</h2>
+        <div class="card glass">
+          <div class="option"><span>Unpacked extensions<span class="desc">One folder per line: the folder that holds the extension's <b>manifest.json</b> (download an extension's source or unzip its .crx). Loaded when Onyx starts. Extensions that work on pages (dark mode, userscripts, page tweaks) run; toolbar buttons and popups are not shown, and there is no web store. An extension can read every page you open, so only add ones you trust.</span></span></div>
+          <textarea id="extensionFolders" spellcheck="false" placeholder="C:\Users\you\extensions\dark-reader"></textarea>
+          <div class="addsite"><span class="desc" id="extensionStatus"></span><button class="btn" id="saveExtensions">Save</button></div>
         </div>
       </section>
 

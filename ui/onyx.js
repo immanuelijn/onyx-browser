@@ -76,11 +76,14 @@ async function latestRelease(force = false) {
     const version = String(release.tag_name || '').replace(/^v/, '');
     if (!/^\d+\.\d+\.\d+$/.test(version)) return saved;
     const windows = navigator.userAgent.includes('Windows');
-    const asset = windows && (release.assets || []).find((a) => a.name === `Onyx-Setup-${version}.exe`);
+    // Windows updates with its installer; a Linux AppImage replaces its own file (browser.rs checks it is one).
+    const linux = navigator.userAgent.includes('Linux x86_64');
+    const name = windows ? `Onyx-Setup-${version}.exe` : linux ? `Onyx-${version}-x86_64.AppImage` : '';
+    const asset = (release.assets || []).find((a) => a.name === name);
     // Only send people to this repository's own downloads.
     const direct = asset && asset.browser_download_url.startsWith('https://github.com/immanuelijn/onyx-browser/');
-    const url = direct ? asset.browser_download_url : RELEASES;
-    const result = { version, url, checked: Date.now(), size: direct ? asset.size : 0 };
+    const url = direct && windows ? asset.browser_download_url : RELEASES;
+    const result = { version, url, checked: Date.now(), size: direct ? asset.size : 0, file: direct ? asset.browser_download_url : '' };
     localStorage.setItem('onyx-update', JSON.stringify(result));
     return result;
   } catch {

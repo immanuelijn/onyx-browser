@@ -256,8 +256,8 @@ async function checkForUpdate(current) {
   if (!latest || !newerVersion(latest.version, current)) return;
   // No popup. On Windows, download the installer quietly; it's applied when Onyx is next reopened.
   // The new-tab page's "Update" button is the only reminder. Elsewhere, that reminder is enough.
-  if (navigator.userAgent.includes('Windows') && latest.size) {
-    send('update-download', `${latest.version} ${latest.size} ${latest.url}`);
+  if (latest.size && (latest.file || navigator.userAgent.includes('Windows'))) {
+    send('update-download', `${latest.version} ${latest.size} ${latest.file || latest.url}`);
   }
 }
 

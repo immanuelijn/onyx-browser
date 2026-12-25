@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tabs</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: #0b0b0d; color: var(--text); font-size: 13px; user-select: none; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 4px; }
+  #new { padding: 5px 10px; border: 1px solid rgba(255,255,255,.16); }
+  #new:hover, .x:hover { background: rgba(255,255,255,.1); }
+  ol { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+  li { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 4px; cursor: pointer; }
+  li:hover { background: rgba(255,255,255,.06); }
+  li.on { background: rgba(255,255,255,.1); box-shadow: inset 3px 0 0 var(--accent); }
+  li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li small { display: block; color: #8e8e93; overflow: hidden; text-overflow: ellipsis; }
+  .x { flex: none; width: 24px; height: 24px; color: #a1a1a6; }
+</style>
+</head>
+<body>
+  <header><h1>Tabs</h1><button id="new">New tab</button></header>
+  <ol id="list"></ol>
+  <script src="onyx.js"></script>
+  <script>
+    // Your tabs as a vertical list (the same tabs as in the strip on top), refreshed every second.
+    const $ = (id) => document.getElementById(id);
+    let drawn = '';
+    window.onyxReceive = (kind, tabs) => {
+      if (kind !== 'tabs' || JSON.stringify(tabs) === drawn) return;
+      drawn = JSON.stringify(tabs);
+      $('list').replaceChildren(...tabs.map((tab) => {
+        const row = document.createElement('li');
+        row.className = tab.active ? 'on' : '';
+        const name = document.createElement('span');
+        name.textContent = (tab.private ? 'Private: ' : '') + (tab.pinned ? 'Pinned: ' : '') + (tab.title || tab.url || 'New tab');
+        const address = document.createElement('small');
+        address.textContent = tab.url.startsWith('http') ? tab.url.replace(/^https?:\/\//, '') : '';
+        name.append(address);
+        const close = document.createElement('button');
+        close.className = 'x';
+        close.textContent = '\u00d7';
+        close.title = 'Close tab';
+        close.setAttribute('aria-label', `Close ${tab.title || 'tab'}`);
+        close.onclick = (e) => { e.stopPropagation(); onyxSend('close', tab.id); ask(); };
+        row.onclick = () => { onyxSend('activate', tab.id); ask(); };
+        row.append(name, close);
+        return row;
+      }));
+    };
+    const ask = () => onyxSend('data', 'tabs');
+    $('new').onclick = () => { onyxSend('new'); ask(); };
+    ask();
+    setInterval(ask, 1000);
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

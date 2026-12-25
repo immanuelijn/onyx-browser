@@ -26,6 +26,53 @@ jobs:
           gh release view "v$VERSION" >/dev/null 2>&1 ||
             gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Onyx $VERSION" --notes-file notes.md
           gh release upload "v$VERSION" "download/Onyx-Setup-$VERSION.exe" --clobber
+      - name: Sign the Windows installer for auto-update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::The UPDATE_SIGNING_KEY secret is not set: this release is unsigned, so Onyx will not install it by itself."
+            exit 0
+          fi
+          # Onyx checks this with the public key in src/browser.rs (UPDATE_KEY): the installer's SHA-256 as hex, signed.
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          sha256sum "download/Onyx-Setup-$VERSION.exe" | cut -d' ' -f1 | tr -d '\n' > digest.txt
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in digest.txt | base64 -w0 > "Onyx-Setup-$VERSION.exe.sig"
+          rm -f "$RUNNER_TEMP/key.pem"
+          gh release upload "v$VERSION" "Onyx-Setup-$VERSION.exe.sig" --clobber
+
+  # Real Windows: install the released installer, start Onyx, and see it load a page.
+  smoke-windows:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Onyx, start it and load a page
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          gh release download "v$v" --pattern "Onyx-Setup-$v.exe" --dir dl
+          $setup = Start-Process -Wait -PassThru "dl\Onyx-Setup-$v.exe" -ArgumentList "--silent"
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Onyx" -Filter "onyx.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Onyx was not installed" }
+          Start-Process $exe.FullName -ArgumentList "--remote-debugging-port=9333", "https://example.com/"
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep -Seconds 3
+            try {
+              $pages = Invoke-RestMethod "http://127.0.0.1:9333/json"
+              if ($pages | Where-Object { $_.title -eq "Example Domain" }) { $ok = $true; break }
+            } catch {}
+          }
+          Get-Process onyx -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $ok) { throw "Onyx did not load the test page on Windows" }
+          Write-Host "Onyx $v installed, started and loaded a page on Windows."
 
   mac:
     needs: release
@@ -46,6 +93,21 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           gh release upload "v$VERSION" dist/Onyx-Setup-*-mac-*.zip --clobber
+      - name: Start Onyx on this Mac and load a page
+        run: |
+          APP=$(ls -d dist/Onyx-*-mac-${{ matrix.chip }}/Onyx.app)
+          "$APP/Contents/MacOS/Onyx" --remote-debugging-port=9333 https://example.com/ &
+          for i in $(seq 1 40); do
+            sleep 3
+            if curl -s http://127.0.0.1:9333/json | grep -q '"title": "Example Domain"'; then
+              echo "Onyx started and loaded a page on macOS (${{ matrix.chip }})."
+              pkill -x Onyx || true
+              exit 0
+            fi
+          done
+          pkill -x Onyx || true
+          echo "Onyx did not load the test page on macOS"
+          exit 1
 
   linux:
     needs: release
@@ -70,3 +132,18 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           gh release upload "v$VERSION" dist/Onyx-*-linux-x86_64.tar.gz dist/Onyx-*-x86_64.AppImage --clobber
+      - name: Sign the AppImage for auto-update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::The UPDATE_SIGNING_KEY secret is not set: this AppImage is unsigned, so Onyx will not update to it by itself."
+            exit 0
+          fi
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          sha256sum "dist/Onyx-$VERSION-x86_64.AppImage" | cut -d' ' -f1 | tr -d '\n' > digest.txt
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in digest.txt | base64 -w0 > "Onyx-$VERSION-x86_64.AppImage.sig"
+          rm -f "$RUNNER_TEMP/key.pem"
+          gh release upload "v$VERSION" "Onyx-$VERSION-x86_64.AppImage.sig" --clobber

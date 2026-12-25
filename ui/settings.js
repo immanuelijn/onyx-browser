@@ -196,6 +196,12 @@ $('checkUpdate').onclick = () => current && showUpdate(true);
 window.onyxReceive = (kind, data) => {
   if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
+  if (kind === 'drm') $('drm').checked = data;
+  if (kind === 'extensions') {
+    $('extensionFolders').value = data.folders.join('\n');
+    $('extensionStatus').textContent = data.bad.length ? `Not saved: ${data.bad.join('; ')}`
+      : data.saved ? 'Saved. Restart Onyx to load them.' : data.folders.length ? `${data.folders.length} loaded at start.` : '';
+  }
   if (kind === 'breach') {
     const site = (s) => s.replace(/^https?:\/\//, '');
     const failed = data.failed ? ` ${data.failed} could not be checked (no connection to the service). Try again later.` : '';
@@ -258,6 +264,53 @@ onyxSend('data', 'about');
 onyxSend('data', 'passwords');
 onyxSend('data', 'proxies');
 onyxSend('data', 'permissions');
+$('drm').onchange = () => onyxSend('set-drm', $('drm').checked ? '1' : '0');
+$('saveExtensions').onclick = () => onyxSend('set-extensions', $('extensionFolders').value);
+onyxSend('data', 'drm');
+onyxSend('data', 'extensions');
+
+// ---------- Backup: Onyx's own settings (local storage), AES-GCM with a key made from the password ----------
+const backupKey = async (password, salt) => crypto.subtle.deriveKey(
+  { name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' },
+  await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']),
+  { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+$('backupSave').onclick = async () => {
+  const password = $('backupPassword').value;
+  if (password.length < 8) { alert('Choose a backup password of at least 8 characters first.'); return; }
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key.startsWith('onyx-') && key !== 'onyx-background' && key !== 'onyx-update') data[key] = localStorage.getItem(key);
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await backupKey(password, salt), new TextEncoder().encode(JSON.stringify(data)));
+  const file = JSON.stringify({ onyxBackup: 1, salt: b64(salt), iv: b64(iv), data: b64(sealed) });
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' })), download: 'onyx.onyxbackup' });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+$('backupLoad').onclick = () => {
+  if (!$('backupPassword').value) { alert('Type the backup\'s password first.'); return; }
+  $('backupFile').click();
+};
+$('backupFile').onchange = async () => {
+  const picked = $('backupFile').files[0];
+  $('backupFile').value = '';
+  if (!picked) return;
+  try {
+    const file = JSON.parse(await picked.text());
+    const opened = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(file.iv) }, await backupKey($('backupPassword').value, unb64(file.salt)), unb64(file.data));
+    const data = JSON.parse(new TextDecoder().decode(opened));
+    if (!confirm('Replace this Onyx\'s bookmarks and settings with the backup?')) return;
+    for (const [key, value] of Object.entries(data)) if (key.startsWith('onyx-') && typeof value === 'string') localStorage.setItem(key, value);
+    location.reload();
+  } catch {
+    alert('That file could not be opened: wrong password, or not an Onyx backup.');
+  }
+};
 $('breachCheck').onclick = () => { $('breachStatus').textContent = 'Checking…'; onyxSend('breach-check'); };
 $('testProxies').onclick = () => { $('proxyStatus').textContent = 'Testing…'; onyxSend('test-proxies'); };
 document.querySelector('[data-pref="updates"]').addEventListener('change', () => current && showUpdate(false));

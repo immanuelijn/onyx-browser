@@ -375,10 +375,67 @@ fn newer_version(latest: &str, current: &str) -> bool {
     false
 }
 
+/// Onyx's update key (Ed25519, public half). The private half is a secret of the release workflow,
+/// which signs each Windows installer; Onyx runs a downloaded update only if the signature fits.
+const UPDATE_KEY: [u8; 32] = [
+    40, 243, 108, 50, 245, 148, 154, 51, 153, 199, 185, 66, 73, 99, 168, 123, 154, 8, 251, 66, 250, 229, 89, 175, 172, 96, 60, 32, 149,
+    217, 205, 225,
+];
+
+/// Is `signature` (base64) the update key's signature of `message`?
+fn signed_by_update_key(message: &[u8], signature: &str) -> bool {
+    use base64::{Engine as _, prelude::BASE64_STANDARD};
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let Ok(bytes) = BASE64_STANDARD.decode(signature.trim()) else { return false };
+    let (Ok(signature), Ok(key)) = (Signature::from_slice(&bytes), VerifyingKey::from_bytes(&UPDATE_KEY)) else { return false };
+    key.verify_strict(message, &signature).is_ok()
+}
+
+/// The release workflow signs the installer's SHA-256, written as 64 lowercase hex characters.
+fn update_is_signed(file: &std::path::Path, signature: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let Ok(mut file) = std::fs::File::open(file) else { return false };
+    let mut hasher = Sha256::new();
+    if std::io::copy(&mut file, &mut hasher).is_err() {
+        return false;
+    }
+    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    signed_by_update_key(digest.as_bytes(), signature)
+}
+
+wrap_urlrequest_client! {
+    struct SignatureClient {
+        version: String,
+        body: std::rc::Rc<RefCell<Vec<u8>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, _request: Option<&mut Urlrequest>, data: *const u8, len: usize) {
+            let mut body = self.body.borrow_mut();
+            if !data.is_null() && len > 0 && body.len() + len <= 4096 {
+                body.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+            }
+        }
+        /// The signature is here: the downloaded installer becomes "ready" only if it fits.
+        fn on_request_complete(&self, _request: Option<&mut Urlrequest>) {
+            let dir = update_dir();
+            let (part, installer) = (dir.join("installer.part"), dir.join("Onyx-Setup.exe"));
+            let signature = String::from_utf8_lossy(&self.body.borrow()).to_string();
+            if update_is_signed(&part, &signature) && std::fs::rename(&part, &installer).is_ok() {
+                let _ = std::fs::write(dir.join("ready"), &self.version);
+            } else {
+                let _ = std::fs::remove_file(&part); // unsigned or tampered with: never run
+            }
+            UPDATE_REQUEST.with(|r| *r.borrow_mut() = None);
+        }
+    }
+}
+
 wrap_urlrequest_client! {
     struct UpdateClient {
         version: String,
         expected: u64,
+        url: String,
         file: std::rc::Rc<RefCell<Option<std::fs::File>>>,
     }
 
@@ -393,7 +450,7 @@ wrap_urlrequest_client! {
         }
         fn on_request_complete(&self, _request: Option<&mut Urlrequest>) {
             self.file.borrow_mut().take(); // close the file before checking/renaming it
-            finish_update_download(&self.version, self.expected);
+            finish_update_download(&self.version, self.expected, &self.url);
         }
     }
 }
@@ -404,6 +461,10 @@ wrap_urlrequest_client! {
 fn download_update(version: &str, size: u64, url: &str) {
     // Instances leave updating to the main Onyx (one download, one installer run).
     if version.is_empty() || !url.starts_with("https://github.com/immanuelijn/onyx-browser/") || url.contains("..") || size < 10_000_000 || app::instance().is_some() {
+        return;
+    }
+    // Only the Windows installer and a Linux AppImage (which replaces its own file) update themselves.
+    if cfg!(target_os = "macos") || (cfg!(not(windows)) && std::env::var_os("APPIMAGE").is_none()) {
         return;
     }
     let dir = update_dir();
@@ -419,22 +480,27 @@ fn download_update(version: &str, size: u64, url: &str) {
     request.set_url(Some(&CefString::from(url)));
     request.set_method(Some(&CefString::from("GET")));
     request.set_flags(1 | 4); // skip + disable cache, no stored credentials
-    let mut client = UpdateClient::new(version.to_string(), size, std::rc::Rc::new(RefCell::new(Some(file))));
+    let mut client = UpdateClient::new(version.to_string(), size, url.to_string(), std::rc::Rc::new(RefCell::new(Some(file))));
     let handle = urlrequest_create(Some(&mut request.clone()), Some(&mut client), None);
     UPDATE_REQUEST.with(|r| *r.borrow_mut() = handle);
 }
 
-/// Verifies the finished download (exact byte size) and marks it ready, or discards a bad one.
-fn finish_update_download(version: &str, expected: u64) {
-    let dir = update_dir();
-    let part = dir.join("installer.part");
-    let installer = dir.join("Onyx-Setup.exe");
-    if std::fs::metadata(&part).is_ok_and(|m| m.len() == expected) && std::fs::rename(&part, &installer).is_ok() {
-        let _ = std::fs::write(dir.join("ready"), version);
-    } else {
+/// The installer is down. With the right size, fetch its signature ("<installer>.sig" in the same
+/// release), which decides whether it is kept (SignatureClient); a wrong size is discarded now.
+fn finish_update_download(version: &str, expected: u64, url: &str) {
+    let part = update_dir().join("installer.part");
+    let request = std::fs::metadata(&part).is_ok_and(|m| m.len() == expected).then(request_create).flatten();
+    let Some(request) = request else {
         let _ = std::fs::remove_file(&part); // truncated or wrong size: try again on the next check
-    }
-    UPDATE_REQUEST.with(|r| *r.borrow_mut() = None);
+        UPDATE_REQUEST.with(|r| *r.borrow_mut() = None);
+        return;
+    };
+    request.set_url(Some(&CefString::from(format!("{url}.sig").as_str())));
+    request.set_method(Some(&CefString::from("GET")));
+    request.set_flags(1 | 4);
+    let mut client = SignatureClient::new(version.to_string(), std::rc::Rc::new(RefCell::new(Vec::new())));
+    let handle = urlrequest_create(Some(&mut request.clone()), Some(&mut client), None);
+    UPDATE_REQUEST.with(|r| *r.borrow_mut() = handle);
 }
 
 /// On exit: if a newer update was downloaded, run its installer silently (it waits up to a minute for
@@ -449,7 +515,21 @@ pub fn apply_update_on_exit() {
     let installer = dir.join("Onyx-Setup.exe");
     if newer_version(version.trim(), env!("CARGO_PKG_VERSION")) && installer.exists() {
         let _ = std::fs::remove_file(dir.join("ready")); // apply at most once
+        #[cfg(windows)]
         let _ = std::process::Command::new(&installer).arg("--silent").spawn();
+        // An AppImage: put the new file beside the running one, then swap (the running one stays open).
+        #[cfg(unix)]
+        if let Some(appimage) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) {
+            use std::os::unix::fs::PermissionsExt;
+            let new = appimage.with_extension("new");
+            let swapped = std::fs::copy(&installer, &new).is_ok()
+                && std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).is_ok()
+                && std::fs::rename(&new, &appimage).is_ok();
+            if !swapped {
+                let _ = std::fs::remove_file(&new);
+            }
+            let _ = std::fs::remove_file(&installer);
+        }
     }
 }
 
@@ -1386,6 +1466,7 @@ fn toggle_panel(target: &str) {
         "" => None,
         "history" | "bookmarks" | "downloads" => Some(format!("{}?panel#{target}", ui_url("library.html"))),
         "activity" => Some(ui_url("activity.html")),
+        "tabs" => Some(ui_url("tabs.html")),
         web if web.starts_with("https://") || web.starts_with("http://") => Some(web.to_string()),
         _ => return,
     };
@@ -2075,6 +2156,12 @@ fn page_data(kind: &str, arg: &str) -> Value {
                 _ => json!({ "site": "", "events": [] }),
             }
         }
+        "drm" => json!(crate::app::drm_enabled()),
+        "extensions" => json!({ "folders": crate::app::extension_list(), "bad": [], "saved": false }),
+        "tabs" => with(|s| {
+            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "private": t.private, "pinned": t.pinned, "active": t.id == s.active })).collect();
+            json!(tabs)
+        }),
         "permissions" => {
             let saved = store::load::<Permissions>(PERMISSIONS_FILE).unwrap_or_default();
             let mut sites: Vec<Value> = saved.iter().map(|(site, kinds)| {
@@ -2334,6 +2421,16 @@ pub fn command(line: &str, source: Option<Browser>) {
         "dialog-close" => hide_dialog(),
         "popup-allow" => answer_popup(true, arg == "1"),
         "popup-block" => answer_popup(false, arg == "1"),
+        "set-drm" => {
+            crate::app::set_drm(arg == "1");
+            toast(if arg == "1" { "Protected video turns on when you restart Onyx (twice the first time)" } else { "Protected video turns off when you restart Onyx" });
+        }
+        "set-extensions" => {
+            if let Some(source) = source {
+                let bad = crate::app::set_extension_list(arg);
+                reply(&source, "extensions", json!({ "folders": crate::app::extension_list(), "bad": bad, "saved": true }));
+            }
+        }
         "breach-check" => check_breaches(),
         "screenshot" => screenshot(),
         "search-tabs" => {
@@ -2610,6 +2707,24 @@ mod tests {
         assert_eq!(ddg("  wikipedia.org  "), "https://wikipedia.org");
         assert_eq!(to_url("rust", "brave"), "https://search.brave.com/search?q=rust");
         assert_eq!(to_url("rust", "startpage"), "https://www.startpage.com/do/search?q=rust");
+    }
+
+    #[test]
+    fn only_the_update_key_signs_updates() {
+        // Made with the real key: openssl pkeyutl -sign -rawin over this digest.
+        let digest = b"cd7400a53c960992234b16cf346c0ca7f8518c2195ea3d41ace03804ae5c990a";
+        let signature = "EYf52iFFicldCoMGswAaDmmDIhu9YBgjUD/GxqH38ima39+4/2Pgn9LbkjJGqqqF0U8nqmWbpduO18rN+0qbAg==";
+        assert!(signed_by_update_key(digest, signature));
+        assert!(signed_by_update_key(digest, &format!("{signature}\n")));
+        assert!(!signed_by_update_key(b"cd7400a53c960992234b16cf346c0ca7f8518c2195ea3d41ace03804ae5c990b", signature));
+        assert!(!signed_by_update_key(digest, ""));
+        assert!(!signed_by_update_key(digest, "not base64!"));
+        let file = std::env::temp_dir().join(format!("onyx-sig-test-{}", std::process::id()));
+        std::fs::write(&file, "onyx update signature test").unwrap();
+        assert!(update_is_signed(&file, signature));
+        std::fs::write(&file, "onyx update signature test.").unwrap();
+        assert!(!update_is_signed(&file, signature));
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

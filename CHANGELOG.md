@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.9
+
+**New**
+- **Signed updates**: Onyx now installs an update by itself only if it carries the signature of Onyx's update key. An unsigned or altered installer is thrown away.
+- **Auto-update for the Linux AppImage**: it downloads the new AppImage, checks its signature, and swaps the file when you close Onyx.
+- **Protected video (DRM)** (Settings → Shields, off by default): turns on Widevine for services like Netflix. Onyx then lets Chromium fetch Google's Widevine module. Needs a restart.
+- **Extensions** (Settings → Extensions): load unpacked extensions from folders. Extensions that change pages work; toolbar buttons and popups are not shown.
+- **Tabs as a list**: a side panel with your tabs in a vertical list; click to switch, × to close.
+- **Encrypted backup** (Settings → Privacy and data): bookmarks, settings, sidebar sites and shortcuts in one password-protected file, to restore on another computer.
+- Every release is now started on real Windows and macOS machines and must load a page there.
+- A weekly check opens an issue when a newer Chromium is out.
+
 ## 1.1.8
 
 **New**
