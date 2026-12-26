@@ -96,7 +96,8 @@ jobs:
       - name: Start Onyx on this Mac and load a page
         run: |
           APP=$(ls -d dist/Onyx-*-mac-${{ matrix.chip }}/Onyx.app)
-          "$APP/Contents/MacOS/Onyx" --remote-debugging-port=9333 https://example.com/ &
+          # GitHub's Mac runners have no usable GPU: draw in software for this test.
+          "$APP/Contents/MacOS/Onyx" --use-angle=swiftshader --enable-unsafe-swiftshader --remote-debugging-port=9333 https://example.com/ &
           for i in $(seq 1 40); do
             sleep 3
             if curl -s http://127.0.0.1:9333/json | grep -q '"title": "Example Domain"'; then
