@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 **New**
 - **Command palette** (Ctrl+K): type the name of anything Onyx can do.
