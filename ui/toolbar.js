@@ -58,7 +58,10 @@ window.onyx = {
 
     $('instance').hidden = !state.instance;
     if (state.instance) {
-      $('instance').textContent = `Instance ${state.instance.n}`;
+      $('instance').textContent = state.instance.name || `Instance ${state.instance.n}`;
+      // Each instance its own colour, so two windows are easy to tell apart.
+      $('instance').style.background = `hsl(${(state.instance.n * 67) % 360} 55% 32%)`;
+      $('instance').style.color = '#fff';
       $('instance').title = state.instance.proxied ? 'A separate Onyx, browsing through its own proxy' : 'A separate Onyx with its own logins. No proxy: same IP address as your main window';
     }
     $('zoom').hidden = !state.zoom || state.zoom === 100;
@@ -110,6 +113,11 @@ window.onyx = {
     send('prefs', JSON.stringify(loadPrefs()));
     send('reload');
     onyx.toast(off.includes(site) ? `Shields off for ${site}` : `Shields on for ${site}`);
+  },
+  /** "Add selection to notes" from a page's right-click menu. */
+  addNote({ text, url }) {
+    const old = localStorage.getItem('onyx-notes') || '';
+    localStorage.setItem('onyx-notes', `${old}${old && !old.endsWith('\n') ? '\n' : ''}${old ? '\n' : ''}${text}\n— ${url}\n`);
   },
   /** Hidden field for copying text (the browser then copies the toolbar's selection). */
   selectForCopy(text) {
@@ -184,6 +192,7 @@ function createTab(id) {
 }
 
 function updateTab(el, tab) {
+  const id = tab.id;
   el.classList.toggle('active', tab.id === state.active);
   el.classList.toggle('loading', tab.loading);
   el.classList.toggle('pinned', tab.pinned);
@@ -197,6 +206,32 @@ function updateTab(el, tab) {
     audio.title = audio.ariaLabel = tab.muted ? 'Unmute tab' : 'Mute tab';
   }
   el.classList.toggle('private', tab.private);
+  el.classList.toggle('container', tab.container > 0);
+  el.classList.toggle('asleep', tab.asleep);
+  // Tab groups: a coloured line under the group's tabs, the name on its first tab; a collapsed
+  // group shows only that first tab's name chip.
+  const tabs = state.tabs;
+  const i = tabs.indexOf(tab);
+  const first = Boolean(tab.group) && (i === 0 || tabs[i - 1].group !== tab.group);
+  let chip = el.querySelector('.group');
+  if (first && !chip) {
+    chip = document.createElement('button');
+    chip.className = 'group';
+    chip.addEventListener('mousedown', (e) => e.stopPropagation());
+    chip.addEventListener('click', (e) => { e.stopPropagation(); send('group-toggle', id); });
+    el.prepend(chip);
+  } else if (!first && chip) chip.remove();
+  if (first) {
+    const size = tabs.filter((t) => t.group === tab.group).length;
+    chip.textContent = tab.collapsed ? `${tab.group} · ${size}` : tab.group;
+    chip.title = chip.ariaLabel = tab.collapsed ? `Show the ${size} tabs of ${tab.group}` : `Hide the tabs of ${tab.group}`;
+  }
+  let hue = 0;
+  for (const c of tab.group) hue = (hue * 31 + c.charCodeAt(0)) % 360;
+  el.style.setProperty('--group', tab.group ? `hsl(${hue} 70% 60%)` : 'transparent');
+  el.classList.toggle('grouped', Boolean(tab.group));
+  el.classList.toggle('folded', tab.collapsed && !first);
+  el.classList.toggle('chip-only', tab.collapsed && first);
   el.setAttribute('aria-selected', tab.id === state.active);
   const title = tab.title || tab.url || 'New Tab';
   const titleEl = el.querySelector('.title');

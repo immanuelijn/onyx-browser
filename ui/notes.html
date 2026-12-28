@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: #0b0b0d; color: var(--text); font-size: 13px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header span { color: #8e8e93; }
+  textarea { flex: 1; resize: none; border: 0; outline: 0; padding: 14px; background: none; color: inherit; font: 14px/1.5 system-ui, sans-serif; }
+</style>
+</head>
+<body>
+  <header><h1>Notes</h1><span id="state">Saved on this computer</span></header>
+  <textarea id="notes" spellcheck="true" aria-label="Notes" placeholder="Write here. Select text on a page and right-click → Add selection to notes."></textarea>
+  <script src="onyx.js"></script>
+  <script>
+    // One plain text note, kept in Onyx's own storage (and so in the encrypted backup).
+    const box = document.getElementById('notes');
+    box.value = localStorage.getItem('onyx-notes') || '';
+    box.oninput = () => localStorage.setItem('onyx-notes', box.value);
+    // "Add selection to notes" writes from the toolbar page: show it here at once.
+    addEventListener('storage', (e) => { if (e.key === 'onyx-notes') box.value = e.newValue || ''; });
+  </script>
+</body>
+</html>

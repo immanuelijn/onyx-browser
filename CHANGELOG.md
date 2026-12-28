@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **Command palette** (Ctrl+K): type the name of anything Onyx can do.
+- **Find in all tabs** (Ctrl+Shift+F): searches the text of every open page and lists the tabs that have it.
+- **Tab groups**: right-click a tab → Add to new group. Groups have a name and a colour, and collapse to one chip.
+- **Sleeping tabs** (Settings → Startup, off by default): tabs unused for 30 minutes are unloaded and load again when you return. "Put to sleep" is also in the tab menu.
+- **Container tabs**: a tab with its own throwaway session, and optionally its own proxy ("New container tab through a proxy…").
+- **Per-site cookie blocking** in the Shields panel, next to scripts and fingerprinting.
+- **My blocked sites** (Settings → Shields), and a "Block" button in the activity feed that adds to it.
+- **Encrypted DNS** (Settings → Shields): Cloudflare, Quad9 or Mullvad.
+- **Strong password suggestion** in sign-up forms; Onyx offers to save it afterwards.
+- **Panic button** (Ctrl+Alt+Shift+X): clears cookies, cache and the saved session, then closes Onyx.
+- **Picture-in-picture button** on videos, and **mouse gestures** (Windows, off by default).
+- **Translate this page** (through Google Translate, only when you choose it).
+- **Notes panel** in the sidebar, with "Add selection to notes" on right-click.
+- **Named instances** with their own colour, and each instance keeps its own fingerprint between restarts.
+- **Extensions' popup and options pages** open from the menu (Extensions…).
+- **Crash page**: a crashed tab says so and offers a reload.
+- **Auto-update on macOS** (needs a signed release, as on Windows and Linux).
+
 ## 1.1.9
 
 **New**

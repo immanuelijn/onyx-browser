@@ -43,6 +43,8 @@ fn main_menu() -> Vec<Item> {
     let mut items = vec![
         keyed("plus", "New tab", "new", "Ctrl+T"),
         keyed("mask", "New private tab", "private", "Ctrl+Shift+N"),
+        item("lock", "New container tab", "container"),
+        item("globe", "New container tab through a proxy…", "container-proxy"),
         keyed("layout", "New instance", "new-instance", "Ctrl+Alt+Q"),
         keyed("reopen", "Reopen closed tab", "reopen", "Ctrl+Shift+T"),
         Item::Separator,
@@ -52,10 +54,14 @@ fn main_menu() -> Vec<Item> {
         keyed("star", "Bookmarks", "open bookmarks", "Ctrl+Shift+O"),
         keyed("download", "Downloads", "open downloads", "Ctrl+J"),
         Item::Separator,
+        keyed("search", "Commands…", "palette", "Ctrl+K"),
         keyed("search", "Search tabs…", "search-tabs", "Ctrl+Shift+A"),
+        keyed("search", "Find in all tabs…", "find-all-ask", "Ctrl+Shift+F"),
         keyed("search", "Find on page…", "find-open", "Ctrl+F"),
         keyed("book", "Reader view", "reader", "F9"),
+        item("globe", "Translate this page (Google Translate)", "translate"),
         item("panel", "Show this page in the side panel", "panel-page"),
+        item("apps", "Extensions…", "extensions"),
         keyed("image", "Screenshot of this page", "screenshot", "Ctrl+Shift+S"),
         keyed("print", "Print…", "print", "Ctrl+P"),
         keyed("source", "View page source", "view-source", "Ctrl+U"),
@@ -75,11 +81,13 @@ fn main_menu() -> Vec<Item> {
 }
 
 fn tab_menu(id: u32) -> Vec<Item> {
-    let (pinned, muted) = browser::with(|s| {
+    let (pinned, muted, group, groups) = browser::with(|s| {
         let t = s.tabs.iter().find(|t| t.id == id);
-        (t.is_some_and(|t| t.pinned), t.is_some_and(|t| t.muted))
+        let mut groups: Vec<String> = s.tabs.iter().map(|t| t.group.clone()).filter(|g| !g.is_empty()).collect();
+        groups.dedup();
+        (t.is_some_and(|t| t.pinned), t.is_some_and(|t| t.muted), t.map(|t| t.group.clone()).unwrap_or_default(), groups)
     });
-    vec![
+    let mut items = vec![
         item("plus", "New tab to the right", format!("new-right {id}")),
         Item::Separator,
         item("reload", "Reload", format!("reload-tab {id}")),
@@ -92,7 +100,20 @@ fn tab_menu(id: u32) -> Vec<Item> {
         item("close-right", "Close tabs to the right", format!("close-right {id}")),
         Item::Separator,
         keyed("reopen", "Reopen closed tab", "reopen", "Ctrl+Shift+T"),
-    ]
+    ];
+    // Tab groups, after "Mute site".
+    let mut grouping = vec![Item::Separator];
+    if group.is_empty() {
+        grouping.push(item("folder", "Add to new group", format!("group-new {id}")));
+        grouping.extend(groups.iter().take(6).map(|g| item("folder", &format!("Add to “{g}”"), format!("group-add {id} {g}"))));
+    } else {
+        grouping.push(item("folder", "Rename group…", format!("group-rename-ask {id}")));
+        grouping.push(item("minus", "Remove from group", format!("group-remove {id}")));
+        grouping.push(item("close", "Close the group's tabs", format!("group-close {id}")));
+    }
+    grouping.push(item("history", "Put to sleep", format!("sleep {id}")));
+    items.splice(6..6, grouping);
+    items
 }
 
 fn bookmark_menu(url: &str) -> Vec<Item> {
@@ -166,11 +187,11 @@ pub fn show(kind: &str, point: Point, about: &str, active_tab: u32) {
 }
 
 /// Saved logins under a login field (`point` in window coordinates): picking one fills the form.
-pub fn show_logins(point: Point, logins: &[(u64, String)]) {
-    let mut items: Vec<Item> = logins
+pub fn show_logins(point: Point, logins: &[(u64, String)], suggest: bool) {
+    let mut items: Vec<Item> = suggest.then(|| item("lock", "Use a strong password", "login-generate")).into_iter().collect();
+    items.extend(logins
         .iter()
-        .map(|(id, user)| item("lock", if user.is_empty() { "(no username)" } else { user }, format!("login-fill {id}")))
-        .collect();
+        .map(|(id, user)| item("lock", if user.is_empty() { "(no username)" } else { user }, format!("login-fill {id}"))));
     items.push(Item::Separator);
     items.push(item("settings", "Manage passwords", "open passwords"));
     let (list, height, commands) = to_page(items);

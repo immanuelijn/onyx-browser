@@ -4,6 +4,8 @@
 // report('done'): that login form went away without a new page (sites that log in by script).
 // report('focus', left, bottom, width): the user clicked or tabbed into a login field; Onyx may
 //   offer saved logins. Never for focus a script moves: only after a real click or Tab.
+// report('scripted', username, password): as 'submit', for a password a script filled in.
+// report('gesture', direction): a mouse gesture (page.js).
 // report('close'): the user typed or clicked elsewhere, so the saved-logins menu goes away.
 (() => {
   const report = window.__onyxLogin;
@@ -42,11 +44,11 @@
     const fields = passwordsIn(root);
     if (!fields.length) return;
     const pw = fields[fields.length - 1]; // sign-up and change forms: the last field is the new password
-    if (!typed.has(pw)) return;
     const user = usernameFor(pw);
     if (`${user}\n${pw.value}` === last) return;
     last = `${user}\n${pw.value}`;
-    report('submit', user, pw.value);
+    // 'scripted': a password the user didn't type. Onyx only keeps it if it is the strong password it just suggested.
+    report(typed.has(pw) ? 'submit' : 'scripted', user, pw.value);
     clearInterval(watching);
     let checks = 0;
     watching = setInterval(() => {
@@ -67,7 +69,9 @@
     && (i.type === 'password' || (TEXT.test(i.type) && !!scope(i).querySelector('input[type=password]')));
   const offer = (i) => {
     const r = rectOf.call(i);
-    report('focus', String(Math.round(r.left)), String(Math.round(r.bottom)), String(Math.round(r.width)));
+    // 'new': an empty field for choosing a password (sign-up, change password): Onyx can suggest one.
+    const choosing = i.type === 'password' && !i.value && (i.autocomplete === 'new-password' || scope(i).querySelectorAll('input[type=password]').length > 1);
+    report('focus', String(Math.round(r.left)), String(Math.round(r.bottom)), String(Math.round(r.width)), choosing ? 'new' : '');
   };
   // What the user last did with mouse or keyboard: focus that follows it is theirs.
   let armed = { el: null, at: 0 };

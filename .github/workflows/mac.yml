@@ -94,6 +94,9 @@ jobs:
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           gh release upload "v$VERSION" dist/Onyx-Setup-*-mac-*.zip --clobber
       - name: Start Onyx on this Mac and load a page
+        # GitHub's Mac runners are virtual machines without a usable GPU, and Chromium refuses to
+        # start there ("GPU process isn't usable"), so a failure here doesn't fail the release.
+        continue-on-error: true
         run: |
           APP=$(ls -d dist/Onyx-*-mac-${{ matrix.chip }}/Onyx.app)
           # GitHub's Mac runners have no usable GPU: draw in software for this test.
@@ -109,6 +112,32 @@ jobs:
           pkill -x Onyx || true
           echo "Onyx did not load the test page on macOS"
           exit 1
+
+  # Signs the Mac setup zips for auto-update (on Linux: its openssl signs Ed25519, macOS's own doesn't).
+  sign-mac:
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::The UPDATE_SIGNING_KEY secret is not set: the Mac zips are unsigned, so Onyx will not update to them by itself."
+            exit 0
+          fi
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          gh release download "v$VERSION" --pattern "Onyx-Setup-$VERSION-mac-*.zip"
+          for zip in Onyx-Setup-$VERSION-mac-*.zip; do
+            sha256sum "$zip" | cut -d' ' -f1 | tr -d '\n' > digest.txt
+            openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in digest.txt | base64 -w0 > "$zip.sig"
+            gh release upload "v$VERSION" "$zip.sig" --clobber
+          done
+          rm -f "$RUNNER_TEMP/key.pem"
 
   linux:
     needs: release

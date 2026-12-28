@@ -31,6 +31,7 @@ const MENU_IMAGE_TAB: i32 = 26504;
 const MENU_LINK_INSTANCE: i32 = 26509;
 const MENU_LINK_PANEL: i32 = 26510;
 const MENU_COPY_LINK: i32 = 26505;
+const MENU_NOTE: i32 = 26511;
 
 // Key codes and modifier flags as CEF reports them (Windows virtual-key codes).
 const SHIFT: u32 = 1 << 1;
@@ -146,7 +147,7 @@ wrap_client! {
             }
             if owned(message.name()) == renderer::LOGIN_MESSAGE {
                 // The site is the frame's own address, never something the page says.
-                let args: Vec<String> = message.argument_list().map(|a| (0..a.size().min(4)).map(|i| owned(a.string(i))).collect()).unwrap_or_default();
+                let args: Vec<String> = message.argument_list().map(|a| (0..a.size().min(5)).map(|i| owned(a.string(i))).collect()).unwrap_or_default();
                 let (url, main) = (owned(frame.url()), frame.is_main() != 0);
                 let browser = browser.clone();
                 ui_task(move || browser::login_report(&browser, &url, main, &args));
@@ -226,6 +227,12 @@ wrap_display_handler! {
                     crate::activity::note_report(browser.identifier(), report);
                 }
                 return 1; // and out of the page's console
+            }
+            if let Some(report) = message.strip_prefix(browser::FIND_PREFIX) {
+                if let Some(browser) = browser.filter(|_| self.kind == Kind::Content) {
+                    browser::find_all_report(browser, report);
+                }
+                return 1;
             }
             if let Some(report) = message.strip_prefix(shields::COSMETIC_PREFIX) {
                 if self.kind == Kind::Content {
@@ -345,6 +352,13 @@ wrap_load_handler! {
                 }
             }
             let url = owned(frame.url());
+            if url.starts_with("http") {
+                // page.js (already in the page, switched off) learns which of its features are on. Sent from
+                // here because a page process only knows the settings from when its tab was made.
+                let on = |flag: &std::sync::atomic::AtomicBool, letter: &'static str| if flag.load(std::sync::atomic::Ordering::Relaxed) { letter } else { "" };
+                let flags = format!("dispatchEvent(new CustomEvent('onyx-page', {{ detail: '{}{}' }}));", on(&shields::PIP_BUTTON, "p"), on(&shields::GESTURES, "g"));
+                frame.execute_java_script(Some(&CefString::from(flags.as_str())), Some(&CefString::from("")), 0);
+            }
             let Some((setup, scriptlets)) = shields::page_scripts(&url, frame.is_main() != 0) else { return };
             let source = CefString::from(url.as_str());
             frame.execute_java_script(Some(&CefString::from(setup.as_str())), Some(&source), 0);
@@ -456,6 +470,9 @@ fn shortcut(mods: u32, key: i32) -> Option<String> {
         (m, 0x41) if m == CTRL | SHIFT => "search-tabs",         // Ctrl+Shift+A
         (m, 0x53) if m == CTRL | SHIFT => "screenshot",          // Ctrl+Shift+S
         (0, 0x78) => "reader",                                   // F9
+        (CTRL, 0x4B) => "palette",                               // Ctrl+K
+        (m, 0x46) if m == CTRL | SHIFT => "find-all-ask",        // Ctrl+Shift+F
+        (m, 0x58) if m == CTRL | SHIFT | ALT => "panic",         // Ctrl+Alt+Shift+X
         (CTRL, 0x46) => "find-open",                             // Ctrl+F
         (0, 0x72) | (CTRL, 0x47) => "find-next",                 // F3, Ctrl+G
         (SHIFT, 0x72) => "find-prev",                            // Shift+F3
@@ -507,6 +524,18 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            _error_code: ::std::os::raw::c_int,
+            _error_string: Option<&CefString>,
+        ) {
+            if let Some(browser) = browser.filter(|_| self.kind == Kind::Content).map(|b| b.clone()) {
+                ui_task(move || browser::tab_crashed(&browser));
+            }
+        }
+
         /// Ctrl+click, middle click and Shift+click on a link: an Onyx tab (in the background for
         /// the first two). Without this the link just loads in the same tab.
         fn on_open_urlfrom_tab(
@@ -938,6 +967,7 @@ wrap_context_menu_handler! {
                 let short: String = selection.trim().chars().take(24).collect();
                 let more = if selection.trim().chars().count() > 24 { "…" } else { "" };
                 add(MENU_SEARCH, &format!("Search {} for “{short}{more}”", browser::search_name(&engine)));
+                add(MENU_NOTE, "Add selection to notes");
             }
             add(MENU_INSPECT, "Inspect");
         }
@@ -1001,6 +1031,10 @@ wrap_context_menu_handler! {
                     // CEF has no clipboard call: copy through a hidden field in Onyx's toolbar.
                     let link = owned(params.link_url());
                     ui_task(move || browser::copy_text(&link));
+                }
+                MENU_NOTE => {
+                    let note = serde_json::json!({ "text": owned(params.selection_text()).trim(), "url": owned(params.page_url()) }).to_string();
+                    ui_task(move || browser::add_note(&note));
                 }
                 MENU_SEARCH => {
                     let engine = browser::with(|s| s.search_engine());

@@ -33,6 +33,13 @@ pub struct Tab {
     pub audible: Vec<String>,
     /// Private tabs share an in-memory session that is thrown away when the last one closes.
     pub private: bool,
+    /// A container tab's number (0: not one). Containers are private tabs with a session of their
+    /// own, and maybe a proxy of their own; it is gone when the tab closes.
+    pub container: u32,
+    /// The tab group's name ("" for none). shortcut: groups aren't saved with the session, add them to Session when asked.
+    pub group: String,
+    /// When the user last had this tab in front (for putting unused tabs to sleep).
+    pub last_active: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -88,6 +95,16 @@ pub struct State {
     permission: Option<(String, String, bool, PermissionAnswer)>,
     /// The "open a new tab?" question on screen: site, address, from a private tab.
     popup_ask: Option<(String, String, bool)>,
+    /// Containers opened so far (numbers them), tab groups shown collapsed, and "put unused tabs to sleep" (a preference).
+    containers: u32,
+    collapsed: Vec<String>,
+    sleep_tabs: bool,
+    /// The strong password Onyx last suggested: a script-filled login is only offered for saving if it has this password.
+    generated: Option<String>,
+    /// "Find in all tabs": the text looked for, and what each tab answered (tab, matches, text around the first).
+    find_all: Option<(String, Vec<(u32, u64, String)>)>,
+    /// Language for "Translate this page" (a preference; the system's language by default).
+    translate_to: String,
     /// Keeps the screenshot's DevTools observer alive.
     shot: Option<Registration>,
     /// The open dialog's drawing code, replayed if dialog.html wasn't loaded yet when it was sent.
@@ -243,6 +260,8 @@ pub fn display_url(url: &str) -> String {
     match file.split('?').next().unwrap_or_default() {
         "library.html" if !hash.is_empty() => format!("onyx://{hash}"),
         "settings.html" => "onyx://settings".into(),
+        // A crashed or sleeping tab still shows the address of the page it stands in for.
+        "stopped.html" => String::from_utf8_lossy(&percent_decode(hash.split('&').next().unwrap_or_default())).into_owned(),
         _ => String::new(),
     }
 }
@@ -463,8 +482,8 @@ fn download_update(version: &str, size: u64, url: &str) {
     if version.is_empty() || !url.starts_with("https://github.com/immanuelijn/onyx-browser/") || url.contains("..") || size < 10_000_000 || app::instance().is_some() {
         return;
     }
-    // Only the Windows installer and a Linux AppImage (which replaces its own file) update themselves.
-    if cfg!(target_os = "macos") || (cfg!(not(windows)) && std::env::var_os("APPIMAGE").is_none()) {
+    // The Windows installer, the Mac setup zip and a Linux AppImage (which replaces its own file) update themselves.
+    if cfg!(all(unix, not(target_os = "macos"))) && std::env::var_os("APPIMAGE").is_none() {
         return;
     }
     let dir = update_dir();
@@ -517,8 +536,20 @@ pub fn apply_update_on_exit() {
         let _ = std::fs::remove_file(dir.join("ready")); // apply at most once
         #[cfg(windows)]
         let _ = std::process::Command::new(&installer).arg("--silent").spawn();
+        // macOS: the download is the setup zip. Unpack it and let "Onyx Setup" install without a window, as on Windows.
+        #[cfg(target_os = "macos")]
+        {
+            let unpacked = dir.join("setup");
+            let _ = std::fs::remove_dir_all(&unpacked);
+            let ok = std::process::Command::new("/usr/bin/ditto").arg("-x").arg("-k").arg(&installer).arg(&unpacked).status().is_ok_and(|s| s.success());
+            let setup = unpacked.join("Onyx Setup.app/Contents/MacOS/Onyx Setup");
+            if ok && setup.is_file() {
+                let _ = std::process::Command::new(setup).arg("--silent").spawn();
+            }
+            let _ = std::fs::remove_file(&installer);
+        }
         // An AppImage: put the new file beside the running one, then swap (the running one stays open).
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(appimage) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) {
             use std::os::unix::fs::PermissionsExt;
             let new = appimage.with_extension("new");
@@ -772,8 +803,19 @@ pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: 
     let (Some(tab), Some(origin)) = (tab_id(browser), passwords::origin_of(frame_url)) else { return };
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
     match arg(0).as_str() {
-        "submit" => {
+        // A mouse gesture in the tab in front (page.js; only sent with the preference on).
+        "gesture" if shields::GESTURES.load(Ordering::Relaxed) && with(|s| s.active == tab) => match arg(1).as_str() {
+            "back" => browser.go_back(),
+            "forward" => browser.go_forward(),
+            "close" => close_tab(tab),
+            "new" => new_tab(&new_tab_url(false)),
+            _ => {}
+        },
+        kind @ ("submit" | "scripted") => {
             let (username, password) = (arg(1), arg(2));
+            if kind == "scripted" && with(|s| s.generated.as_deref() != Some(password.as_str())) {
+                return;
+            }
             let private = with(|s| s.tabs.iter().any(|t| t.id == tab && t.private));
             if password.is_empty() || private || !with(|s| s.save_passwords) || passwords::never(&origin) {
                 return;
@@ -798,7 +840,9 @@ pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: 
         "focus" if main_frame => {
             let logins = passwords::logins_for(&origin);
             let num = |i: usize| arg(i).parse::<i32>().unwrap_or(0);
-            if logins.is_empty() || with(|s| s.active != tab) {
+            // An empty "choose a password" field: offer a strong one (not in private tabs, which save nothing).
+            let suggest = arg(4) == "new" && with(|s| s.save_passwords && !s.tabs.iter().any(|t| t.id == tab && t.private));
+            if (logins.is_empty() && !suggest) || with(|s| s.active != tab) {
                 return;
             }
             // Keep the menu inside the page whatever position the page reports.
@@ -807,7 +851,7 @@ pub fn login_report(browser: &Browser, frame_url: &str, main_frame: bool, args: 
             let (x, y) = (num(1).clamp(0, size.width.max(0)), (num(2) + 4).clamp(0, size.height.max(0)));
             let Some(point) = point_in_window(browser, x, y) else { return };
             with(|s| s.login_target = Some((tab, origin)));
-            menus::show_logins(point, &logins.iter().map(|l| (l.id, l.username.clone())).collect::<Vec<_>>());
+            menus::show_logins(point, &logins.iter().map(|l| (l.id, l.username.clone())).collect::<Vec<_>>(), suggest);
         }
         _ => {}
     }
@@ -829,6 +873,45 @@ fn offer_save_password(tab: u32) {
     let site = origin.split_once("://").map_or(origin.as_str(), |(_, h)| h).to_string();
     let card = json!({ "site": site, "username": username, "update": update });
     show_dialog(420, 232, &format!("onyxDialog.savePassword({card})"));
+}
+
+/// 20 characters from the system's random source: letters and digits without look-alikes, and symbols most sites accept.
+fn strong_password() -> Option<String> {
+    const CHARS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%*-_+=";
+    let mut bytes = [0u8; 40];
+    getrandom::getrandom(&mut bytes).ok()?;
+    // Two random bytes per character keep every character (almost exactly) equally likely.
+    Some(bytes.chunks(2).map(|b| CHARS[(u16::from_le_bytes([b[0], b[1]]) as usize) % CHARS.len()] as char).collect())
+}
+
+/// Fills the page's empty password fields (password and "repeat password") with `password`.
+const GENERATE_JS: &str = "(password) => {
+  const active = document.activeElement;
+  const root = (active && (active.form || (active.closest && active.closest('form')))) || document;
+  for (const field of root.querySelectorAll('input[type=password]')) {
+    if (field.value || !field.getClientRects().length) continue;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(field, password);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}";
+
+/// "Use a strong password", picked from the menu under a sign-up form's password field.
+fn fill_strong_password() {
+    let Some((tab, origin)) = with(|s| s.login_target.take()) else { return };
+    let Some(frame) = tab_browser(tab).and_then(|b| b.main_frame()) else { return };
+    if passwords::origin_of(&client::owned(frame.url())).as_deref() != Some(origin.as_str()) {
+        return;
+    }
+    let Some(password) = strong_password() else {
+        toast("Onyx couldn't make a password: the system gave no random numbers");
+        return;
+    };
+    let code = format!("({GENERATE_JS})({})", json!(password));
+    frame.execute_java_script(Some(&CefString::from(code.as_str())), Some(&CefString::from("")), 0);
+    with(|s| s.generated = Some(password));
+    toast("Strong password filled in. Onyx offers to save it once you finish signing up");
 }
 
 /// The user picked a saved login from the menu under a login field.
@@ -882,6 +965,7 @@ fn password_command(name: &str, arg: &str, source: Option<&Browser>) {
             }
         }
         "login-fill" => fill_login(arg.parse().unwrap_or(0)),
+        "login-generate" => fill_strong_password(),
         // From Settings only (command() obeys Onyx's own pages, not websites).
         "password-reveal" => {
             if let (Some(source), Ok(id)) = (source, arg.parse::<u64>()) {
@@ -1467,6 +1551,7 @@ fn toggle_panel(target: &str) {
         "history" | "bookmarks" | "downloads" => Some(format!("{}?panel#{target}", ui_url("library.html"))),
         "activity" => Some(ui_url("activity.html")),
         "tabs" => Some(ui_url("tabs.html")),
+        "notes" => Some(ui_url("notes.html")),
         web if web.starts_with("https://") || web.starts_with("http://") => Some(web.to_string()),
         _ => return,
     };
@@ -1598,8 +1683,43 @@ pub fn new_tab(url: &str) {
 
 /// Opens `url` in a new tab at `position` (default: the end).
 pub fn open_tab(url: &str, private: bool, position: Option<usize>, focus: bool) {
+    // From a container tab (a link opened in a new tab): the new tab shares its session.
+    let from = with(|s| s.tabs.iter().find(|t| t.id == s.active && t.container > 0).map(|t| (t.container, t.view.clone())));
+    let inherited = from.filter(|_| private).and_then(|(n, view)| Some((n, view.browser()?.host()?.request_context()?)));
+    let container = inherited.as_ref().map(|(n, _)| *n);
+    let context = match inherited {
+        Some((_, context)) => Some(context),
+        None if private => private_context(),
+        None => None,
+    };
+    open_tab_in(url, private, position, focus, context, container.unwrap_or(0));
+}
+
+/// A new container tab: its own in-memory session, optionally through its own proxy ("scheme://host:port").
+fn open_container(url: &str, proxy: Option<&str>) {
+    let Some(context) = request_context_create_context(Some(&RequestContextSettings::default()), None) else { return };
+    app::set_privacy_prefs(&context);
+    if let (Some(server), Some(dict), Some(mut value)) = (proxy, dictionary_value_create(), value_create()) {
+        dict.set_string(Some(&CefString::from("mode")), Some(&CefString::from("fixed_servers")));
+        dict.set_string(Some(&CefString::from("server")), Some(&CefString::from(server)));
+        value.set_dictionary(Some(&mut dict.clone()));
+        let mut error = CefString::from("");
+        if context.set_preference(Some(&CefString::from("proxy")), Some(&mut value), Some(&mut error)) == 0 {
+            // Never open it without the proxy the user asked for.
+            eprintln!("Onyx: could not set the container's proxy: {error}");
+            toast("Couldn't use that proxy, so no tab was opened");
+            return;
+        }
+    }
+    let n = with(|s| {
+        s.containers += 1;
+        s.containers
+    });
+    open_tab_in(url, true, None, true, Some(context), n);
+}
+
+fn open_tab_in(url: &str, private: bool, position: Option<usize>, focus: bool, mut context: Option<RequestContext>, container: u32) {
     let mut tab_client = client::OnyxClient::new(client::Kind::Content);
-    let mut context = if private { private_context() } else { None };
     let view = browser_view_create(
         Some(&mut tab_client),
         Some(&CefString::from(url)),
@@ -1612,6 +1732,65 @@ pub fn open_tab(url: &str, private: bool, position: Option<usize>, focus: bool) 
     );
     if let Some(view) = view {
         add_tab_view(view, url, private, position, focus);
+        if container > 0 {
+            with(|s| {
+                let id = s.next_id; // the tab add_tab_view just made
+                if let Some(tab) = s.tabs.iter_mut().find(|t| t.id == id) {
+                    tab.container = container;
+                    tab.title = format!("Container {container}");
+                }
+            });
+            render();
+        }
+    }
+}
+
+/// Puts a tab to sleep: its page is unloaded and Onyx's small stand-in page takes its place.
+/// Going back to the tab wakes it (activate). Not for private tabs or Onyx's own pages.
+fn sleep_tab(id: u32) {
+    let Some((view, url, title)) = with(|s| s.tabs.iter().find(|t| t.id == id && !t.private && t.url.starts_with("http")).map(|t| (t.view.clone(), t.url.clone(), t.title.clone()))) else { return };
+    if let Some(frame) = view.browser().and_then(|b| b.main_frame()) {
+        frame.load_url(Some(&CefString::from(stopped_url("sleep", &url, &title).as_str())));
+    }
+}
+
+fn is_asleep(url: &str) -> bool {
+    ui_page(url).is_some_and(|page| page.starts_with("stopped.html?sleep"))
+}
+
+/// Tabs nobody looked at for this long are put to sleep, when the preference is on.
+const SLEEP_AFTER: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn sleep_unused_tabs() {
+    let ids: Vec<u32> = with(|s| {
+        if !s.sleep_tabs {
+            return Vec::new();
+        }
+        let unused = |t: &&Tab| t.id != s.active && !t.pinned && !t.private && t.audible.is_empty() && !t.loading && t.url.starts_with("http") && t.last_active.elapsed() > SLEEP_AFTER;
+        s.tabs.iter().filter(unused).map(|t| t.id).collect()
+    });
+    ids.into_iter().for_each(sleep_tab);
+}
+
+/// The tab's group gets a name no other group has ("Group 2"...).
+fn new_group_name(s: &State) -> String {
+    (1..).map(|n| format!("Group {n}")).find(|name| !s.tabs.iter().any(|t| &t.group == name)).unwrap_or_default()
+}
+
+/// Puts a tab in a group ("" takes it out), next to the group's other tabs.
+fn set_group(id: u32, group: &str) {
+    let group: String = group.trim().chars().filter(|c| !c.is_control()).take(24).collect();
+    let to = with(|s| {
+        let last = s.tabs.iter().rposition(|t| t.id != id && !group.is_empty() && t.group == group);
+        if let Some(tab) = s.tabs.iter_mut().find(|t| t.id == id) {
+            tab.group = group.clone();
+        }
+        let from = s.tabs.iter().position(|t| t.id == id)?;
+        last.map(|last| if from < last { last } else { last + 1 })
+    });
+    match to {
+        Some(index) => move_tab(id, index),
+        None => render(),
     }
 }
 
@@ -1630,6 +1809,9 @@ pub fn add_tab_view(view: BrowserView, url: &str, private: bool, position: Optio
             muted: false,
             audible: Vec::new(),
             private,
+            container: 0,
+            group: String::new(),
+            last_active: Instant::now(),
         };
         let at = position.unwrap_or(s.tabs.len()).min(s.tabs.len());
         s.tabs.insert(at, tab);
@@ -1652,6 +1834,21 @@ pub fn after_active() -> Option<usize> {
 }
 
 pub fn activate(id: u32) {
+    let asleep = with(|s| {
+        // Both the tab being left and the one coming to the front count as just used.
+        let (leaving, now) = (s.active, Instant::now());
+        s.tabs.iter_mut().filter(|t| t.id == id || t.id == leaving).for_each(|t| t.last_active = now);
+        s.tabs.iter().find(|t| t.id == id && is_asleep(&t.url)).map(|t| t.view.clone())
+    });
+    if let Some(browser) = asleep.and_then(|view| view.browser()) {
+        // Back to the page it stood in for (its place in history is kept); if that is gone, load it again.
+        if browser.can_go_back() != 0 {
+            browser.go_back();
+        } else if let Some(frame) = browser.main_frame() {
+            let url = display_url(&client::owned(frame.url()));
+            frame.load_url(Some(&CefString::from(url.as_str())));
+        }
+    }
     let tabs: Vec<(u32, BrowserView, bool)> = with(|s| {
         s.active = id;
         s.tabs.iter().map(|t| (t.id, t.view.clone(), is_ui_url(&t.url) && display_url(&t.url).is_empty())).collect()
@@ -1819,6 +2016,7 @@ fn zoom_percent(browser: &Browser) -> f64 {
 /// Sends the full tab list to the toolbar page, and keeps the session file up to date.
 pub fn render() {
     forget_closed_sites();
+    sleep_unused_tabs();
     let (tabs, active_id, maximized, session) = with(|s| {
         let tabs: Vec<_> = s
             .tabs
@@ -1836,6 +2034,10 @@ pub fn render() {
                     "muted": t.muted,
                     "audible": !t.audible.is_empty(),
                     "private": t.private,
+                    "container": t.container,
+                    "asleep": is_asleep(&t.url),
+                    "group": t.group,
+                    "collapsed": !t.group.is_empty() && s.collapsed.contains(&t.group),
                 })
             })
             .collect();
@@ -1868,7 +2070,7 @@ pub fn render() {
         "site": shields::host_of(&page_url).map(|h| shields::registrable_domain(&h)).unwrap_or_default(),
         "search": search_name(&engine()),
         "version": env!("CARGO_PKG_VERSION"),
-        "instance": crate::app::instance().map(|(n, proxy)| json!({"n": n, "proxied": proxy.is_some()})),
+        "instance": crate::app::instance().map(|(n, proxy)| json!({"n": n, "proxied": proxy.is_some(), "name": crate::app::instance_name()})),
     });
     if with(|s| s.menu_open.as_deref() == Some("menu")) {
         menu_js(&format!("onyxMenu.zoom({})", state["zoom"]));
@@ -1959,6 +2161,12 @@ fn apply_prefs(json: &str) {
             eprintln!("Onyx: could not set HTTPS-only mode: {error}");
         }
     }
+    set_secure_dns(prefs["doh"].as_str().unwrap_or("off"));
+    let gestures = prefs["gestures"].as_bool().unwrap_or(false);
+    let pip = prefs["pipButton"].as_bool().unwrap_or(true);
+    // For page.js; pages get them when they load (client.rs, on_load_start).
+    shields::GESTURES.store(gestures, Ordering::Relaxed);
+    shields::PIP_BUTTON.store(pip, Ordering::Relaxed);
     let changed = config != shields::config();
     shields::set_config(config);
     static FIRST_PREFS: std::sync::Once = std::sync::Once::new();
@@ -1968,6 +2176,8 @@ fn apply_prefs(json: &str) {
         s.startup = prefs["startup"].as_str().unwrap_or("restore").into();
         s.confirm_close = prefs["confirmClose"].as_bool().unwrap_or(true);
         s.save_passwords = prefs["savePasswords"].as_bool().unwrap_or(true);
+        s.sleep_tabs = prefs["sleepTabs"].as_bool().unwrap_or(false);
+        s.translate_to = prefs["translateTo"].as_str().unwrap_or("en").chars().filter(|c| c.is_ascii_alphabetic() || *c == '-').take(8).collect();
         s.forget = prefs["forget"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         // Simple mode: the classic Onyx window, without sidebar and bookmarks bar (their settings are kept).
         s.simple = prefs["simple"].as_bool().unwrap_or(false);
@@ -1980,6 +2190,141 @@ fn apply_prefs(json: &str) {
         send_renderer_config();
     }
     render();
+}
+
+/// Encrypted DNS (DNS over HTTPS): "off", a known provider, or the user's own https:// template.
+fn set_secure_dns(choice: &str) {
+    let template = match choice {
+        "cloudflare" => "https://cloudflare-dns.com/dns-query",
+        "quad9" => "https://dns.quad9.net/dns-query",
+        "mullvad" => "https://dns.mullvad.net/dns-query",
+        own if own.starts_with("https://") && !own.contains(char::is_whitespace) => own,
+        _ => "",
+    };
+    let Some(prefs) = preference_manager_get_global() else { return };
+    for (name, text) in [("dns_over_https.mode", if template.is_empty() { "off" } else { "secure" }), ("dns_over_https.templates", template)] {
+        let Some(mut value) = value_create() else { continue };
+        value.set_string(Some(&CefString::from(text)));
+        let mut error = CefString::from("");
+        if prefs.set_preference(Some(&CefString::from(name)), Some(&mut value), Some(&mut error)) == 0 {
+            eprintln!("Onyx: could not set {name}: {error}");
+        }
+    }
+}
+
+/// A content tab's page process died: say so in the tab, with a way back, instead of a blank page.
+pub fn tab_crashed(browser: &Browser) {
+    let Some(tab) = tab_id(browser) else { return };
+    let Some((url, title)) = with(|s| s.tabs.iter().find(|t| t.id == tab).map(|t| (t.url.clone(), t.title.clone()))) else { return };
+    if !url.starts_with("http") {
+        return;
+    }
+    if let Some(frame) = browser.main_frame() {
+        frame.load_url(Some(&CefString::from(stopped_url("crash", &url, &title).as_str())));
+    }
+}
+
+/// Onyx's stand-in page for a tab that crashed or was put to sleep.
+fn stopped_url(why: &str, url: &str, title: &str) -> String {
+    format!("{}?{why}#{}&{}", ui_url("stopped.html"), encode(url, ""), encode(title, ""))
+}
+
+/// "Find in all tabs": every open web page counts its matches and answers on the console
+/// (client.rs passes the answers to find_all_report); the list shows shortly after.
+fn find_all(text: &str) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    with(|s| s.find_all = Some((text.to_string(), Vec::new())));
+    let code = format!(
+        "(() => {{ const q = {q}.toLowerCase(); const t = (document.body ? document.body.innerText : ''); const l = t.toLowerCase(); let n = 0, i = l.indexOf(q), first = i;          while (i >= 0 && n < 9999) {{ n++; i = l.indexOf(q, i + q.length); }}          console.log({prefix} + JSON.stringify({{ n, near: first < 0 ? '' : t.slice(Math.max(0, first - 30), first + q.length + 50).replace(/\\s+/g, ' ') }})); }})();",
+        q = json!(text),
+        prefix = json!(FIND_PREFIX),
+    );
+    let frames: Vec<Frame> = with(|s| s.tabs.iter().filter(|t| t.url.starts_with("http")).filter_map(|t| t.view.browser()).filter_map(|b| b.main_frame()).collect());
+    for frame in frames {
+        frame.execute_java_script(Some(&CefString::from(code.as_str())), Some(&CefString::from("")), 0);
+    }
+    client::ui_task_later(700, || {
+        let Some((text, mut found)) = with(|s| s.find_all.take()) else { return };
+        found.sort_by(|a, b| b.1.cmp(&a.1));
+        let items: Vec<Value> = with(|s| {
+            found.iter().filter_map(|(tab, n, near)| {
+                let t = s.tabs.iter().find(|t| t.id == *tab)?;
+                Some(json!({ "title": format!("{} — {n} {}", t.title, if *n == 1 { "match" } else { "matches" }), "url": near, "cmd": format!("find-in-tab {tab} {text}") }))
+            }).collect()
+        });
+        let hint = if items.is_empty() { format!("No open tab has “{text}”. Try other words") } else { format!("Tabs with “{text}”") };
+        show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": hint, "items": items, "free": "find-all " })));
+    });
+}
+
+/// Console prefix of a tab's answer to "Find in all tabs".
+pub const FIND_PREFIX: &str = "onyx-find:";
+
+/// One tab's answer. Only while a search is running, once per tab, and only with matches.
+pub fn find_all_report(browser: &Browser, report: &str) {
+    let (Some(tab), Ok(answer)) = (tab_id(browser), serde_json::from_str::<Value>(report)) else { return };
+    let n = answer["n"].as_u64().unwrap_or(0);
+    let near: String = answer["near"].as_str().unwrap_or_default().chars().take(120).collect();
+    with(|s| {
+        if let Some((_, found)) = s.find_all.as_mut().filter(|(_, found)| n > 0 && !found.iter().any(|f| f.0 == tab)) {
+            found.push((tab, n, near));
+        }
+    });
+}
+
+/// "Add selection to notes": the notes live in the Onyx pages' storage, so the toolbar page saves it.
+pub fn add_note(note_json: &str) {
+    toolbar_js(&format!("onyx.addNote({note_json})"));
+    toast("Added to notes");
+}
+
+/// Everything Onyx can do, for the command palette (Ctrl+K).
+fn palette() -> Vec<Value> {
+    let commands = [
+        ("New tab", "new"), ("New private tab", "private"), ("New container tab", "container"), ("New container tab through a proxy…", "container-proxy"),
+        ("New instance", "new-instance"), ("Reopen closed tab", "reopen"), ("Close tab", "close-active"), ("Search tabs…", "search-tabs"),
+        ("Find in all tabs…", "find-all-ask"), ("Find on page…", "find-open"), ("Reader view", "reader"), ("Translate this page", "translate"),
+        ("Screenshot of this page", "screenshot"), ("Show this page in the side panel", "panel-page"), ("Put this tab to sleep", "sleep-active"),
+        ("Tabs as a list", "panel tabs"), ("Notes", "panel notes"), ("Activity of this site", "panel activity"), ("Bookmark this page", "bookmark"),
+        ("History", "open history"), ("Bookmarks", "open bookmarks"), ("Downloads", "open downloads"), ("Settings", "open settings"),
+        ("Passwords", "open passwords"), ("Extensions", "extensions"), ("Print…", "print"), ("View page source", "view-source"), ("Developer tools", "devtools"),
+        ("Zoom in", "zoom-in"), ("Zoom out", "zoom-out"), ("Reset zoom", "zoom-reset"), ("Reload", "reload"), ("Reload without cache", "hard-reload"),
+        ("Clear cookies and cache", "clear-site-data"), ("Panic: close everything and wipe this session", "panic"),
+    ];
+    commands.iter().map(|(title, cmd)| json!({ "title": title, "url": "", "cmd": cmd })).collect()
+}
+
+/// Panic button: no question asked. Cookies, cache, the saved session and the closed-tab list go, then Onyx closes.
+/// History, bookmarks and saved passwords stay.
+fn panic_close() {
+    if let Some(cookies) = cookie_manager_get_global_manager(None) {
+        cookies.delete_cookies(None, None, None);
+    }
+    if let Some(host) = active_browser().and_then(|b| b.host()) {
+        host.execute_dev_tools_method(0, Some(&CefString::from("Network.clearBrowserCache")), None);
+    }
+    let window = with(|s| {
+        s.closed.clear();
+        s.closing = true; // the session file below must not be written over while tabs close
+        s.close_confirmed = true;
+        s.window.clone()
+    });
+    store::save("session.json", &Session::default());
+    if let Some(window) = window {
+        window.close();
+    }
+}
+
+/// Cookies turned off for this page's site (a Chromium content setting, kept in the profile).
+fn cookies_blocked(browser: &Browser, url: &str) -> bool {
+    let u = CefString::from(url);
+    browser
+        .host()
+        .and_then(|h| h.request_context())
+        .is_some_and(|c| c.content_setting(Some(&u), Some(&u), ContentSettingTypes::COOKIES) == ContentSettingValues::BLOCK)
 }
 
 /// Open pages' renderers get the new settings at once (new tabs get them at creation).
@@ -2027,6 +2372,7 @@ pub fn shields_panel_data() -> Value {
         "blocked": shields::blocked_on_page(browser.identifier()),
         "list": shields::blocked_list(browser.identifier()),
         "scripts": scripts_blocked(&browser, &url),
+        "cookies": cookies_blocked(&browser, &url),
         "fingerprint": shields::config().fingerprint,
         "private": is_private(&browser),
         // Not for private tabs: the panel is in the normal profile and would fetch and cache the icon there.
@@ -2157,9 +2503,11 @@ fn page_data(kind: &str, arg: &str) -> Value {
             }
         }
         "drm" => json!(crate::app::drm_enabled()),
+        "rules" => json!({ "sites": shields::user_rules(), "saved": false }),
+        "instance-names" => json!(crate::app::instance_names()),
         "extensions" => json!({ "folders": crate::app::extension_list(), "bad": [], "saved": false }),
         "tabs" => with(|s| {
-            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "private": t.private, "pinned": t.pinned, "active": t.id == s.active })).collect();
+            let tabs: Vec<Value> = s.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "private": t.private, "pinned": t.pinned, "active": t.id == s.active, "group": t.group, "asleep": is_asleep(&t.url) })).collect();
             json!(tabs)
         }),
         "permissions" => {
@@ -2388,13 +2736,14 @@ pub fn command(line: &str, source: Option<Browser>) {
                 }
             }
         }
-        "scripts-toggle" => {
+        "scripts-toggle" | "cookies-toggle" => {
             let Some(browser) = active.filter(|b| !is_private(b)) else { return };
             let url = browser.main_frame().map(|f| client::owned(f.url())).unwrap_or_default();
             if shields::host_of(&url).is_none() {
                 return;
             }
-            let blocked = !scripts_blocked(&browser, &url);
+            let kind = if name == "scripts-toggle" { ContentSettingTypes::JAVASCRIPT } else { ContentSettingTypes::COOKIES };
+            let blocked = if name == "scripts-toggle" { !scripts_blocked(&browser, &url) } else { !cookies_blocked(&browser, &url) };
             let Some(host) = shields::host_of(&url) else { return };
             let site = shields::registrable_domain(&host);
             if let Some(context) = browser.host().and_then(|h| h.request_context()) {
@@ -2402,7 +2751,7 @@ pub fn command(line: &str, source: Option<Browser>) {
                 // Chromium keeps this per address: cover the page, the site, and its www. form.
                 for target in [url.clone(), format!("https://{site}/"), format!("https://www.{site}/"), format!("http://{site}/"), format!("http://www.{site}/")] {
                     let u = CefString::from(target.as_str());
-                    context.set_content_setting(Some(&u), Some(&u), ContentSettingTypes::JAVASCRIPT, value);
+                    context.set_content_setting(Some(&u), Some(&u), kind, value);
                 }
             }
             browser.reload();
@@ -2433,6 +2782,127 @@ pub fn command(line: &str, source: Option<Browser>) {
         }
         "breach-check" => check_breaches(),
         "screenshot" => screenshot(),
+        "container" => open_container(&new_tab_url(true), None),
+        // Pick one of the proxies saved in Settings → Instances for a new container tab.
+        "container-proxy" => {
+            let lines = crate::app::proxy_list();
+            // shortcut: proxies that need a login only work for instances (they go through the login relay).
+            let items: Vec<Value> = lines.iter().filter(|l| !l.contains('@')).map(|l| json!({ "title": l, "url": "New container tab through this proxy", "cmd": format!("container-via {l}") })).collect();
+            if items.is_empty() {
+                toast(if lines.is_empty() { "Add proxies first: Settings → Instances" } else { "Proxies with a login only work for instances" });
+            } else {
+                show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": "Open a container tab through which proxy?", "items": items })));
+            }
+        }
+        "container-via" => {
+            if crate::app::proxy_list().iter().any(|l| l == arg && !l.contains('@')) {
+                open_container(&new_tab_url(true), Some(arg));
+            }
+        }
+        "sleep" => id.into_iter().for_each(sleep_tab),
+        "sleep-active" => sleep_tab(active_id),
+        "group-new" => {
+            if let Some(id) = id {
+                let name = with(|s| new_group_name(s));
+                set_group(id, &name);
+            }
+        }
+        // "<tab> <group>": into that group; "<tab>": out of its group.
+        "group-add" | "group-remove" => {
+            if let Some(id) = id {
+                set_group(id, arg.split_once(' ').map_or("", |(_, group)| group));
+            }
+        }
+        "group-rename-ask" => {
+            if let Some(id) = id {
+                show_dialog(560, 200, &format!("onyxDialog.pick({})", json!({ "hint": "New name for the group, then Enter", "items": [], "free": format!("group-rename {id} ") })));
+            }
+        }
+        // "<tab> <name>": every tab of that tab's group gets the new name.
+        "group-rename" => {
+            let name: String = arg.split_once(' ').map_or("", |(_, n)| n).trim().chars().filter(|c| !c.is_control()).take(24).collect();
+            with(|s| {
+                let Some(old) = s.tabs.iter().find(|t| Some(t.id) == id).map(|t| t.group.clone()).filter(|g| !g.is_empty() && !name.is_empty()) else { return };
+                s.tabs.iter_mut().filter(|t| t.group == old).for_each(|t| t.group = name.clone());
+                s.collapsed.iter_mut().filter(|c| **c == old).for_each(|c| *c = name.clone());
+            });
+            render();
+        }
+        // Collapse or expand the group of this tab.
+        "group-toggle" => {
+            with(|s| {
+                let Some(group) = s.tabs.iter().find(|t| Some(t.id) == id).map(|t| t.group.clone()).filter(|g| !g.is_empty()) else { return };
+                match s.collapsed.iter().position(|c| *c == group) {
+                    Some(i) => drop(s.collapsed.remove(i)),
+                    None => s.collapsed.push(group),
+                }
+            });
+            render();
+        }
+        "group-close" => {
+            let ids = with(|s| {
+                let group = s.tabs.iter().find(|t| Some(t.id) == id).map(|t| t.group.clone()).unwrap_or_default();
+                s.tabs.iter().filter(|t| !group.is_empty() && t.group == group).map(|t| t.id).collect::<Vec<_>>()
+            });
+            close_many(ids);
+        }
+        // The loaded extensions' own pages (popup, options), opened as tabs.
+        "extensions" => {
+            let items: Vec<Value> = crate::app::extension_pages().into_iter().map(|(title, url)| json!({ "title": title, "url": url, "cmd": format!("ext-open {url}") })).collect();
+            if items.is_empty() {
+                toast("No extension with a popup or options page is loaded (Settings → Extensions)");
+            } else {
+                show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": "Open an extension's page", "items": items })));
+            }
+        }
+        "ext-open" => {
+            if crate::app::extension_pages().iter().any(|(_, url)| url == arg) {
+                open_tab(arg, false, after_active(), true);
+            }
+        }
+        "palette" => show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": "Type a command", "items": palette() }))),
+        "find-all-ask" => show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": "Find in all tabs: type the words, then Enter", "items": [], "free": "find-all " }))),
+        "find-all" => find_all(arg),
+        // "<tab> <text>": go to that tab and show the matches there.
+        "find-in-tab" => {
+            let text = arg.split_once(' ').map_or("", |(_, t)| t);
+            if let Some(id) = id {
+                activate(id);
+                // The find bar opens with the words in it, and searches.
+                toolbar_js(&format!("document.getElementById('findText').value = {}; onyx.openFind()", json!(text)));
+            }
+        }
+        "panic" => panic_close(),
+        "translate" => {
+            let url = active.as_ref().and_then(|b| b.main_frame()).map(|f| client::owned(f.url())).unwrap_or_default();
+            if url.starts_with("http") {
+                let to = with(|s| s.translate_to.clone());
+                let address = format!("https://translate.google.com/translate?sl=auto&tl={}&u={}", if to.is_empty() { "en" } else { &to }, encode(&url, ""));
+                command(&format!("go-url {address}"), None);
+            } else {
+                toast("Only web pages can be translated");
+            }
+        }
+        "set-rules" => {
+            crate::app::save_user_rules(arg);
+            if let Some(source) = source {
+                reply(&source, "rules", json!({ "sites": shields::user_rules(), "saved": true }));
+            }
+        }
+        // From the activity feed: block everything this page fetches from that site, from now on.
+        "block-host" => {
+            let mut sites = shields::user_rules();
+            sites.push(arg.to_string());
+            crate::app::save_user_rules(&sites.join("\n"));
+            match shields::user_rules().iter().any(|s| arg.trim_start_matches("www.") == s) {
+                true => toast(&format!("{arg} is blocked from now on (Settings → Shields → My blocked sites)")),
+                false => toast("That address can't be blocked"),
+            }
+        }
+        "set-instance-names" => {
+            crate::app::set_instance_names(arg);
+            toast("Names saved. Instances show them when they next open");
+        }
         "search-tabs" => {
             let tabs: Vec<Value> = with(|s| s.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "url": t.url, "private": t.private })).collect());
             show_dialog(560, 460, &format!("onyxDialog.tabs({})", json!(tabs)));
@@ -2487,7 +2957,7 @@ pub fn command(line: &str, source: Option<Browser>) {
                 dialog_js(&code);
             }
         }
-        "pw-save" | "pw-never" | "pw-dismiss" | "login-fill" | "password-reveal" | "password-delete" | "password-never-remove" => {
+        "pw-save" | "pw-never" | "pw-dismiss" | "login-fill" | "login-generate" | "password-reveal" | "password-delete" | "password-never-remove" => {
             password_command(name, arg, source.as_ref())
         }
         "close-all" => {
@@ -2707,6 +3177,14 @@ mod tests {
         assert_eq!(ddg("  wikipedia.org  "), "https://wikipedia.org");
         assert_eq!(to_url("rust", "brave"), "https://search.brave.com/search?q=rust");
         assert_eq!(to_url("rust", "startpage"), "https://www.startpage.com/do/search?q=rust");
+    }
+
+    #[test]
+    fn strong_passwords_are_long_and_differ() {
+        let (a, b) = (strong_password().unwrap(), strong_password().unwrap());
+        assert_eq!(a.chars().count(), 20);
+        assert_ne!(a, b);
+        assert!(a.chars().all(|c| c.is_ascii_graphic()));
     }
 
     #[test]

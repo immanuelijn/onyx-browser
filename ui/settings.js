@@ -13,7 +13,7 @@ const ENGINE_NOTES = {
 };
 
 const KEYS = [
-  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['New instance (own logins, own proxy)', 'Ctrl+Alt+Q'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Search tabs', 'Ctrl+Shift+A'], ['Reader view', 'F9'], ['Screenshot of the page', 'Ctrl+Shift+S'],
+  ['New tab', 'Ctrl+T'], ['New private tab', 'Ctrl+Shift+N'], ['New instance (own logins, own proxy)', 'Ctrl+Alt+Q'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Search tabs', 'Ctrl+Shift+A'], ['Commands', 'Ctrl+K'], ['Find in all tabs', 'Ctrl+Shift+F'], ['Panic: close and wipe this session', 'Ctrl+Alt+Shift+X'], ['Reader view', 'F9'], ['Screenshot of the page', 'Ctrl+Shift+S'],
   ['Next / previous tab', 'Ctrl+Tab', 'Ctrl+Shift+Tab'], ['Go to tab 1–8 / last tab', 'Ctrl+1…8', 'Ctrl+9'],
   ['Address bar', 'Ctrl+L', 'Alt+D'], ['Find on page', 'Ctrl+F'], ['Next / previous match', 'F3', 'Shift+F3'],
   ['Bookmark page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Bookmarks', 'Ctrl+Shift+O'], ['Downloads', 'Ctrl+J'],
@@ -197,6 +197,11 @@ window.onyxReceive = (kind, data) => {
   if (kind === 'about') { $('version').textContent = `version ${data.version}`; current = data.version; showUpdate(false); }
   if (kind === 'passwords') { vault = data; renderPasswords(); }
   if (kind === 'drm') $('drm').checked = data;
+  if (kind === 'rules') {
+    $('rules').value = data.sites.join('\n');
+    $('rulesStatus').textContent = data.saved ? `${data.sites.length} saved. They apply now.` : '';
+  }
+  if (kind === 'instance-names') $('instanceNames').value = data.join('\n');
   if (kind === 'extensions') {
     $('extensionFolders').value = data.folders.join('\n');
     $('extensionStatus').textContent = data.bad.length ? `Not saved: ${data.bad.join('; ')}`
@@ -264,6 +269,14 @@ onyxSend('data', 'about');
 onyxSend('data', 'passwords');
 onyxSend('data', 'proxies');
 onyxSend('data', 'permissions');
+// shortcut: gestures are Windows only (page.js says why).
+$('gesturesRow').hidden = !navigator.userAgent.includes('Windows');
+$('doh').value = loadPrefs().doh;
+$('doh').onchange = () => { setPref('doh', $('doh').value); onyxSend('prefs', JSON.stringify(loadPrefs())); };
+$('saveRules').onclick = () => onyxSend('set-rules', $('rules').value);
+$('saveNames').onclick = () => onyxSend('set-instance-names', $('instanceNames').value);
+onyxSend('data', 'rules');
+onyxSend('data', 'instance-names');
 $('drm').onchange = () => onyxSend('set-drm', $('drm').checked ? '1' : '0');
 $('saveExtensions').onclick = () => onyxSend('set-extensions', $('extensionFolders').value);
 onyxSend('data', 'drm');

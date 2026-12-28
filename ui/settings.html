@@ -76,6 +76,9 @@
         <div class="card glass">
           <label class="option"><span>Open the new tab page</span><input type="radio" name="startup" value="newtab"></label>
           <label class="option"><span>Continue where you left off<span class="desc">Reopens the tabs you had open. Private tabs are never reopened.</span></span><input type="radio" name="startup" value="restore"></label>
+          <label class="option"><span>Picture-in-picture button on videos<span class="desc">Point at a video and a small "PiP" button appears: it keeps the video on top while you use other tabs or apps.</span></span><input type="checkbox" class="switch" data-pref="pipButton"></label>
+          <label class="option" id="gesturesRow"><span>Mouse gestures<span class="desc">Hold the right mouse button and drag: left goes back, right goes forward, down closes the tab, up opens a new one.</span></span><input type="checkbox" class="switch" data-pref="gestures"></label>
+          <label class="option"><span>Put unused tabs to sleep<span class="desc">A tab you haven't looked at for 30 minutes is unloaded to free memory, and loads again when you return to it. Not pinned tabs or tabs playing sound. What you typed into a form on a sleeping page can be lost.</span></span><input type="checkbox" class="switch" data-pref="sleepTabs"></label>
           <label class="option"><span>Ask before closing a window with several tabs</span><input type="checkbox" class="switch" data-pref="confirmClose"></label>
           <div class="option" id="defaultRow"><span>Default browser<span class="desc">Open links from other apps in Onyx. Onyx never asks you about this.</span></span><button class="btn" id="makeDefault">Make default</button></div>
         </div>
@@ -109,6 +112,11 @@
           <label class="option"><span>Remove tracking from links<span class="desc">Strips utm_, fbclid, gclid and similar tags from the addresses you open.</span></span><input type="checkbox" class="switch" data-pref="strip"></label>
           <label class="option"><span>Block fingerprinting<span class="desc">Sites get slightly made-up values for the things trackers measure to recognize your computer (canvas and WebGL drawing, audio, graphics card, processor cores), different for every site and every time Onyx starts. Turn it off for one site from the shield.</span></span><input type="checkbox" class="switch" data-pref="fingerprint"></label>
           <label class="option"><span>Reject cookie banners<span class="desc">When a site shows a cookie banner from one of the common consent tools, Onyx presses its "reject" button for you.</span></span><input type="checkbox" class="switch" data-pref="cookieBanners"></label>
+          <div class="option"><span>Encrypted DNS<span class="desc">Looks up site names over HTTPS, so your internet provider can't see or change them. The provider you pick sees them instead. With a provider chosen, sites don't load if it can't be reached.</span></span>
+            <select id="doh" aria-label="Encrypted DNS"><option value="off">Off (system DNS)</option><option value="cloudflare">Cloudflare</option><option value="quad9">Quad9</option><option value="mullvad">Mullvad</option></select></div>
+          <div class="option"><span>My blocked sites<span class="desc">One site per line, like <b>tracker.example.com</b>. Pages can't load anything from these sites or their subdomains. "Block" in the activity feed adds to this list.</span></span></div>
+          <textarea id="rules" spellcheck="false" placeholder="tracker.example.com"></textarea>
+          <div class="addsite"><span class="desc" id="rulesStatus"></span><button class="btn" id="saveRules">Save</button></div>
           <label class="option"><span>HTTPS only<span class="desc">Open every site over an encrypted connection, and warn before loading one that doesn't offer it.</span></span><input type="checkbox" class="switch" data-pref="httpsOnly"></label>
           <label class="option"><span>Play protected video (DRM)<span class="desc">Needed for Netflix, Disney+ and similar. Onyx then lets Chromium download Google's Widevine module and check Google for its updates, which it otherwise never does. Takes effect after restarting Onyx (twice the first time). Sites that also need H.264 video still won't play.</span></span><input type="checkbox" class="switch" id="drm"></label>
           <label class="option"><span>Send Global Privacy Control<span class="desc">Tells sites not to sell or share your data. Some places, like California, make this legally binding.</span></span><input type="checkbox" class="switch" data-pref="gpc"></label>
@@ -162,6 +170,9 @@
           <div class="option"><span>Open a new instance<span class="desc">Ctrl+Alt+Q opens another Onyx window with its own logins, cookies, history and passwords. Without proxies it uses your normal internet connection, so sites see the same IP address.</span></span><button class="btn" id="newInstance">Open</button></div>
           <div class="option"><span>Proxies for instances<span class="desc">One per line, like <b>socks5://127.0.0.1:9050</b> (Tor), <b>http://proxy.example.com:8080</b> or, with a login, <b>http://user:password@proxy.example.com:8080</b>. Instance 1 uses the first line, instance 2 the second, and so on, starting over at the end. Each instance gets the IP address of its proxy. Passwords are kept in your system keyring, not in Onyx's files; only http:// proxies can take one.</span></span></div>
           <textarea id="proxies" spellcheck="false" placeholder="socks5://127.0.0.1:9050"></textarea>
+          <div class="option"><span>Names for instances<span class="desc">One per line: the first line names instance 1, the second instance 2. Shown in the instance's window, each in its own colour.</span></span></div>
+          <textarea id="instanceNames" spellcheck="false" placeholder="Work"></textarea>
+          <div class="addsite"><span class="desc"></span><button class="btn" id="saveNames">Save names</button></div>
           <div class="addsite"><span class="desc" id="proxyStatus"></span><button class="btn" id="testProxies">Test</button><button class="btn" id="saveProxies">Save</button></div>
         </div>
       </section>

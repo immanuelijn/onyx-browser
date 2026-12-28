@@ -10,6 +10,7 @@ use std::sync::Mutex;
 const YOUTUBE_JS: &str = include_str!("youtube.js");
 const AUDIO_JS: &str = include_str!("audio.js");
 const LOGIN_JS: &str = include_str!("login.js");
+const PAGE_JS: &str = include_str!("page.js");
 const FINGERPRINT_JS: &str = include_str!("fingerprint.js");
 /// Tabs open dark (no white flash), so a page that sets no background of its own and doesn't ask
 /// for dark gets the white every browser gives it, instead of black text on Onyx's dark.
@@ -150,7 +151,7 @@ wrap_v8_handler! {
             let Some(frame) = v8_context_get_current_context().and_then(|c| c.frame()) else { return 1 };
             let Some(mut message) = process_message_create(Some(&CefString::from(LOGIN_MESSAGE))) else { return 1 };
             if let Some(list) = message.argument_list() {
-                for (i, value) in arguments.unwrap_or_default().iter().take(4).enumerate() {
+                for (i, value) in arguments.unwrap_or_default().iter().take(5).enumerate() {
                     let text = value.as_ref().filter(|v| v.is_string() != 0).map(|v| CefString::from(&v.string_value()).to_string()).unwrap_or_default();
                     list.set_string(i, Some(&CefString::from(text.as_str())));
                 }
@@ -197,8 +198,10 @@ fn add_login_report(context: &V8Context, url: &str) {
     let name = CefString::from("__onyxLogin");
     let (Some(global), Some(mut function)) = (context.global(), v8_value_create_function(Some(&name), Some(&mut LoginReport::new()))) else { return };
     global.set_value_bykey(Some(&name), Some(&mut function), V8Propertyattribute::default());
-    let (mut result, mut error) = (None, None);
-    context.eval(Some(&CefString::from(LOGIN_JS)), Some(&CefString::from(url)), 0, Some(&mut result), Some(&mut error));
+    for code in [PAGE_JS, LOGIN_JS] {
+        let (mut result, mut error) = (None, None);
+        context.eval(Some(&CefString::from(code)), Some(&CefString::from(url)), 0, Some(&mut result), Some(&mut error));
+    }
 }
 
 wrap_render_process_handler! {

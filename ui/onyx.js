@@ -13,6 +13,7 @@ const PREF_DEFAULTS = {
   shortcuts: 'mine', suggestions: true, motion: false, dim: 30, blur: 0,
   sidebar: true, bookmarksBar: true, simple: false, reduceMotion: false, savePasswords: true,
   updates: true, searchSuggest: true, cookieBanners: true, httpsOnly: false,
+  doh: 'off', translateTo: (navigator.language || 'en').slice(0, 2), sleepTabs: false, gestures: false, pipButton: true,
 };
 
 const SEARCH_ENGINES = {
@@ -78,7 +79,11 @@ async function latestRelease(force = false) {
     const windows = navigator.userAgent.includes('Windows');
     // Windows updates with its installer; a Linux AppImage replaces its own file (browser.rs checks it is one).
     const linux = navigator.userAgent.includes('Linux x86_64');
-    const name = windows ? `Onyx-Setup-${version}.exe` : linux ? `Onyx-${version}-x86_64.AppImage` : '';
+    // A Mac updates with the setup zip for its chip (the address bar's "Intel" says nothing: ask the system).
+    const mac = navigator.userAgent.includes('Macintosh');
+    const chip = mac && navigator.userAgentData ? (await navigator.userAgentData.getHighEntropyValues(['architecture'])).architecture : '';
+    const name = windows ? `Onyx-Setup-${version}.exe` : linux ? `Onyx-${version}-x86_64.AppImage`
+      : chip ? `Onyx-Setup-${version}-mac-${chip === 'arm' ? 'arm64' : 'x86_64'}.zip` : '';
     const asset = (release.assets || []).find((a) => a.name === name);
     // Only send people to this repository's own downloads.
     const direct = asset && asset.browser_download_url.startsWith('https://github.com/immanuelijn/onyx-browser/');

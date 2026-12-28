@@ -56,8 +56,56 @@ impl Config {
 pub fn session_seed() -> u32 {
     use std::hash::{BuildHasher, Hasher};
     static SEED: OnceLock<u32> = OnceLock::new();
-    *SEED.get_or_init(|| std::collections::hash_map::RandomState::new().build_hasher().finish() as u32)
+    *SEED.get_or_init(|| {
+        let random = std::collections::hash_map::RandomState::new().build_hasher().finish() as u32;
+        // An instance keeps its seed: each one looks like its own, lasting device to sites.
+        if crate::app::instance().is_none() {
+            return random;
+        }
+        let file = crate::app::profile_dir().with_file_name("fingerprint-seed");
+        std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or_else(|| {
+            let _ = std::fs::write(&file, random.to_string());
+            random
+        })
+    })
 }
+/// Preferences for page.js: mouse gestures, and the picture-in-picture button over videos.
+pub static GESTURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static PIP_BUTTON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sites the user blocks themselves (Settings → Shields, or "Block" in the activity feed).
+static USER_BLOCK: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Reads "my rules": one site per line (example.com, or ||example.com^ as in filter lists).
+/// Returns the sites kept. shortcut: sites only, no paths or options; full rules need the engine rebuilt.
+pub fn parse_user_rules(text: &str) -> Vec<String> {
+    let mut sites: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches("||").trim_start_matches("https://").trim_start_matches("http://");
+        let host = line.split(['/', '^', '$', ' ']).next().unwrap_or_default().trim_start_matches("www.").to_ascii_lowercase();
+        let valid = host.contains('.') && !host.starts_with('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+        if valid && !sites.contains(&host) {
+            sites.push(host);
+        }
+    }
+    sites
+}
+
+pub fn set_user_rules(sites: Vec<String>) {
+    if let Ok(mut rules) = USER_BLOCK.write() {
+        *rules = sites;
+    }
+}
+
+pub fn user_rules() -> Vec<String> {
+    USER_BLOCK.read().map(|r| r.clone()).unwrap_or_default()
+}
+
+/// Is this host, or a site it belongs to, on the user's own block list?
+fn user_blocked(host: &str) -> bool {
+    USER_BLOCK.read().is_ok_and(|rules| rules.iter().any(|r| host == r || host.strip_suffix(r.as_str()).is_some_and(|rest| rest.ends_with('.'))))
+}
+
 /// Goes up with every change, so page processes can tell new settings from old copies.
 pub static CONFIG_VERSION: AtomicU64 = AtomicU64::new(1);
 
@@ -301,6 +349,10 @@ pub fn check(url: &str, source_url: &str, kind: &str) -> Verdict {
     if !url.starts_with("http") || !enabled_for(source_url) {
         return Verdict::Allow;
     }
+    // The page itself always loads; what it fetches from a site on the user's list does not.
+    if kind != "main_frame" && host_of(url).is_some_and(|h| user_blocked(&h)) {
+        return Verdict::Block;
+    }
     let Ok(request) = Request::new(url, source_url, kind, "GET") else { return Verdict::Allow };
     let result = engine.check_network_request(&request);
     if !result.should_block() {
@@ -500,6 +552,16 @@ pub fn find_lookalike(host: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn my_rules_block_sites_and_their_subdomains() {
+        let sites = parse_user_rules("||Tracker.example^\nhttps://www.ads.test/path\nnot a site\n.bad\ntracker.example\n");
+        assert_eq!(sites, vec!["tracker.example", "ads.test"]);
+        set_user_rules(sites);
+        assert!(user_blocked("tracker.example") && user_blocked("cdn.tracker.example"));
+        assert!(!user_blocked("nottracker.example") && !user_blocked("example"));
+        set_user_rules(Vec::new());
+    }
 
     #[test]
     fn catches_typos_and_swaps() {

@@ -249,6 +249,8 @@
           ${advOpen() ? `
             <label class="row">${onyxIcon('code')}<span class="grow">Block scripts<span class="desc">Turns JavaScript off on ${esc(d.site)}. Many sites need it.</span></span>
               <input type="checkbox" class="switch" id="pscripts" ${d.scripts ? 'checked' : ''} ${d.private ? 'disabled' : ''}></label>
+            <label class="row">${onyxIcon('lock')}<span class="grow">Block cookies<span class="desc">${esc(d.site)} can't save cookies. You will be signed out there.</span></span>
+              <input type="checkbox" class="switch" id="pcookies" ${d.cookies ? 'checked' : ''} ${d.private ? 'disabled' : ''}></label>
             <label class="row">${onyxIcon('fingerprint')}<span class="grow">Block fingerprinting<span class="desc">${d.fingerprint ? 'Gives this site made-up device details.' : 'Turned off for all sites in Settings.'}</span></span>
               <input type="checkbox" class="switch" id="pfp" ${d.fingerprint && !loadPrefs().fpOff.includes(d.site) ? 'checked' : ''} ${d.fingerprint ? '' : 'disabled'}></label>
             ${d.private ? '' : `<label class="row">${onyxIcon('trash')}<span class="grow">Forget me when I close this site<span class="desc">Erases its cookies and data when its last tab closes.</span></span>
@@ -265,6 +267,8 @@
         document.getElementById('padv').onclick = () => { localStorage.setItem('onyx-shields-advanced', advOpen() ? '0' : '1'); drawPanel(); };
         const scripts = document.getElementById('pscripts');
         if (scripts) scripts.onchange = () => onyxSend('scripts-toggle');
+        const cookies = document.getElementById('pcookies');
+        if (cookies) cookies.onchange = () => onyxSend('cookies-toggle');
         const fp = document.getElementById('pfp');
         if (fp) fp.onchange = () => {
           const list = loadPrefs().fpOff.filter((s) => s !== d.site);

@@ -39,6 +39,7 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
         return if notified { 0 } else { 1 };
     }
     store::load_stats();
+    load_user_rules();
     std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
     run_message_loop();
     store::save_stats();
@@ -135,7 +136,7 @@ pub fn instance() -> Option<(u32, Option<&'static str>)> {
 
 pub fn window_title() -> String {
     match instance() {
-        Some((n, _)) => format!("Onyx — Instance {n}"),
+        Some((n, _)) => format!("Onyx — {}", instance_name().unwrap_or_else(|| format!("Instance {n}"))),
         None => "Onyx".into(),
     }
 }
@@ -357,10 +358,81 @@ pub fn set_drm(on: bool) {
     let _ = if on { std::fs::write(marker, "") } else { std::fs::remove_file(marker) };
 }
 
+/// The user's own blocked sites (Onyx/my-rules.txt), read at start.
+pub fn load_user_rules() {
+    let text = std::fs::read_to_string(onyx_dir().join("my-rules.txt")).unwrap_or_default();
+    shields::set_user_rules(shields::parse_user_rules(&text));
+}
+
+pub fn save_user_rules(text: &str) {
+    let sites = shields::parse_user_rules(text);
+    let _ = std::fs::create_dir_all(onyx_dir());
+    let _ = std::fs::write(onyx_dir().join("my-rules.txt"), sites.join("\n"));
+    shields::set_user_rules(sites);
+}
+
+/// Names for instances (Onyx/instance-names.txt): line 1 names instance 1, and so on.
+pub fn instance_names() -> Vec<String> {
+    std::fs::read_to_string(onyx_dir().join("instance-names.txt")).unwrap_or_default().lines().map(|l| l.trim().to_string()).collect()
+}
+
+pub fn set_instance_names(text: &str) {
+    let names: Vec<String> = text.lines().map(|l| l.trim().chars().filter(|c| !c.is_control()).take(24).collect()).collect();
+    let _ = std::fs::create_dir_all(onyx_dir());
+    let _ = std::fs::write(onyx_dir().join("instance-names.txt"), names.join("\n"));
+}
+
+/// This instance's name, if the user gave it one.
+pub fn instance_name() -> Option<String> {
+    let (n, _) = instance()?;
+    instance_names().into_iter().nth(n as usize - 1).filter(|name| !name.is_empty())
+}
+
 /// Folders of unpacked extensions to load at start (Onyx/extensions.txt, one per line).
 pub fn extension_list() -> Vec<String> {
     let text = std::fs::read_to_string(onyx_dir().join("extensions.txt")).unwrap_or_default();
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
+/// Chromium's id for an extension: 32 letters a–p from the SHA-256 of its public key ("key" in the
+/// manifest) or, for an unpacked extension without one, of its folder's full path.
+fn extension_id(seed: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(seed)[..16].iter().flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect()
+}
+
+/// (label, address) of each loaded extension's popup and options page.
+pub fn extension_pages() -> Vec<(String, String)> {
+    use base64::{Engine as _, prelude::BASE64_STANDARD};
+    let mut pages = Vec::new();
+    for folder in extension_list() {
+        let Ok(manifest) = std::fs::read_to_string(std::path::Path::new(&folder).join("manifest.json")) else { continue };
+        let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&manifest) else { continue };
+        let key = manifest["key"].as_str().and_then(|k| BASE64_STANDARD.decode(k).ok());
+        let id = match key {
+            Some(key) => extension_id(&key),
+            None => {
+                let Ok(path) = std::fs::canonicalize(&folder) else { continue };
+                // Chromium hashes the path as the system stores it: UTF-16 on Windows (without the \\?\ prefix), bytes elsewhere.
+                #[cfg(windows)]
+                let bytes: Vec<u8> = path.to_string_lossy().trim_start_matches(r"\\?\").encode_utf16().flat_map(u16::to_le_bytes).collect();
+                #[cfg(not(windows))]
+                let bytes: Vec<u8> = path.to_string_lossy().as_bytes().to_vec();
+                extension_id(&bytes)
+            }
+        };
+        // Names like "__MSG_name__" are translated inside the extension: show the folder's name then.
+        let name = manifest["name"].as_str().filter(|n| !n.starts_with("__MSG_")).map(String::from)
+            .unwrap_or_else(|| std::path::Path::new(&folder).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default());
+        let popup = manifest["action"]["default_popup"].as_str().or(manifest["browser_action"]["default_popup"].as_str());
+        let options = manifest["options_ui"]["page"].as_str().or(manifest["options_page"].as_str());
+        for (what, page) in [("popup", popup), ("options", options)] {
+            if let Some(page) = page.filter(|p| !p.contains("..") && !p.contains("://")) {
+                pages.push((format!("{name} — {what}"), format!("chrome-extension://{id}/{}", page.trim_start_matches('/'))));
+            }
+        }
+    }
+    pages
 }
 
 /// Saves the extension folders; returns the lines that were left out, with the reason.
@@ -439,4 +511,10 @@ wrap_browser_process_handler! {
             1
         }
     }
+}
+
+#[test]
+fn extension_ids_match_chromium() {
+    // Chromium's own unit test value: the id of the path "test".
+    assert_eq!(extension_id(b"test"), "jpignaibiiemhngfjkcpokkamffknabf");
 }

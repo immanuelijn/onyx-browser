@@ -206,9 +206,17 @@
     let picked = 0;
     const shownTabs = () => {
       const q = $('tabFilter').value.trim().toLowerCase();
-      return allTabs.filter((t) => !q || `${t.title} ${t.url}`.toLowerCase().includes(q));
+      return allTabs.filter((t) => !q || free || `${t.title} ${t.url}`.toLowerCase().includes(q));
     };
-    const goToTab = (tab) => { if (tab) { onyxSend('activate', tab.id); onyxSend('dialog-close'); } };
+    // Rows either name a tab or carry their own command; "free" is a command that takes what was typed.
+    let free = '';
+    const goToTab = (tab) => {
+      const typed = $('tabFilter').value.trim();
+      if (!tab && !(free && typed)) return;
+      onyxSend('dialog-close');
+      if (tab) onyxSend(tab.cmd || `activate ${tab.id}`);
+      else onyxSend(free + typed);
+    };
     function drawTabs() {
       const list = shownTabs();
       picked = Math.min(picked, Math.max(0, list.length - 1));
@@ -218,7 +226,7 @@
         row.setAttribute('role', 'option');
         row.textContent = (tab.private ? 'Private: ' : '') + (tab.title || tab.url);
         const address = document.createElement('small');
-        address.textContent = tab.url.startsWith('http') ? tab.url : '';
+        address.textContent = tab.cmd || tab.url.startsWith('http') ? tab.url : '';
         row.append(address);
         row.onclick = () => goToTab(tab);
         return row;
@@ -232,13 +240,23 @@
         picked = Math.max(0, Math.min(shownTabs().length - 1, picked + (e.key === 'ArrowDown' ? 1 : -1)));
         drawTabs();
         e.preventDefault();
-      } else if (e.key === 'Enter') goToTab(shownTabs()[picked]);
+      } else if (e.key === 'Enter') goToTab(free && $('tabFilter').value.trim() ? null : shownTabs()[picked]);
     };
 
     window.onyxDialog = {
+      // A list to pick from (commands, proxies, search results), with an optional typed answer.
+      pick({ hint, items, free: takes }) {
+        onyxDialog.tabs(items);
+        free = takes || '';
+        $('tabFilter').placeholder = hint;
+        $('tabFilter').setAttribute('aria-label', hint);
+      },
       tabs(list) {
         allTabs = list;
         picked = 0;
+        free = '';
+        $('tabFilter').placeholder = 'Search open tabs';
+        $('tabFilter').setAttribute('aria-label', 'Search open tabs');
         $('tabFilter').value = '';
         drawTabs();
         show('tabs');

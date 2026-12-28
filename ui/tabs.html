@@ -36,7 +36,7 @@
         const row = document.createElement('li');
         row.className = tab.active ? 'on' : '';
         const name = document.createElement('span');
-        name.textContent = (tab.private ? 'Private: ' : '') + (tab.pinned ? 'Pinned: ' : '') + (tab.title || tab.url || 'New tab');
+        name.textContent = (tab.private ? 'Private: ' : '') + (tab.pinned ? 'Pinned: ' : '') + (tab.asleep ? 'Asleep: ' : '') + (tab.group ? `[${tab.group}] ` : '') + (tab.title || tab.url || 'New tab');
         const address = document.createElement('small');
         address.textContent = tab.url.startsWith('http') ? tab.url.replace(/^https?:\/\//, '') : '';
         name.append(address);

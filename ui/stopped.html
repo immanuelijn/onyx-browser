@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="stylesheet" href="onyx.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: grid; place-items: center; background: #0b0b0d; color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 440px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #a1a1a6; margin: 0 0 18px; overflow-wrap: anywhere; }
+  button { padding: 9px 18px; border: 0; border-radius: 4px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+  <main>
+    <h1 id="head"></h1>
+    <p id="text"></p>
+    <button id="go"></button>
+  </main>
+  <script>
+    // Stands in for a tab that crashed (?crash) or was put to sleep (?sleep). #<address>&<title>, both encoded.
+    const [address, title] = location.hash.slice(1).split('&').map(decodeURIComponent);
+    const crash = location.search === '?crash';
+    const web = /^https?:\/\//.test(address);
+    document.title = title || address;
+    document.getElementById('head').textContent = crash ? 'This page stopped working' : 'This tab is asleep';
+    document.getElementById('text').textContent = crash ? `Something in ${address} crashed. Your other tabs are fine.` : `Onyx put ${address} to sleep to save memory. It loads again when you come back.`;
+    const go = document.getElementById('go');
+    go.textContent = crash ? 'Reload the page' : 'Wake up';
+    go.hidden = !web;
+    // A sleeping tab goes back to its page (keeping its history); a crashed one loads it again.
+    go.onclick = () => { if (!crash && history.length > 1) history.back(); else location.replace(address); };
+    go.focus();
+  </script>
+</body>
+</html>
