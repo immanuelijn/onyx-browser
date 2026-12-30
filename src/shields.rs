@@ -193,33 +193,25 @@ const TRACKING_PARAMS: &[&str] = &[
 
 /// The URL without tracking parameters, or None if it has none.
 pub fn strip_tracking(url: &str) -> Option<String> {
-    let (base, rest) = url.split_once('?')?;
-    if base.contains('#') {
+    let q = url.find('?')?;
+    if url[..q].contains('#') {
         return None; // the "?" is inside the fragment
     }
-    let (query, fragment) = match rest.split_once('#') {
-        Some((q, f)) => (q, Some(f)),
-        None => (rest, None),
+    let end = url[q..].find('#').map_or(url.len(), |i| q + i);
+    let tracks = |param: &str| {
+        let name = param.split('=').next().unwrap_or_default();
+        name.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("utm_")) || TRACKING_PARAMS.iter().any(|t| t.eq_ignore_ascii_case(name))
     };
-    let params: Vec<&str> = query.split('&').collect();
-    let kept: Vec<&str> = params
-        .iter()
-        .copied()
-        .filter(|p| {
-            let name = p.split('=').next().unwrap_or_default().to_ascii_lowercase();
-            !(name.starts_with("utm_") || TRACKING_PARAMS.contains(&name.as_str()))
-        })
-        .collect();
-    if kept.len() == params.len() {
+    let params = || url[q + 1..end].split('&');
+    if !params().any(tracks) {
         return None;
     }
-    let mut clean = base.to_string();
-    if !kept.is_empty() {
-        clean = format!("{clean}?{}", kept.join("&"));
+    let mut clean = url[..q].to_string();
+    for (i, param) in params().filter(|p| !tracks(p)).enumerate() {
+        clean.push(if i == 0 { '?' } else { '&' });
+        clean.push_str(param);
     }
-    if let Some(f) = fragment {
-        clean = format!("{clean}#{f}");
-    }
+    clean.push_str(&url[end..]);
     Some(clean)
 }
 

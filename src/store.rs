@@ -154,6 +154,11 @@ pub fn set_title(url: &str, title: &str) {
     }
 }
 
+/// The title a page had when it was last visited.
+pub fn title_of(url: &str) -> Option<String> {
+    with_history(|h| h.iter().rev().find(|v| v.url == url && !v.title.is_empty()).map(|v| v.title.clone()))
+}
+
 pub fn history() -> Vec<Visit> {
     with_history(|h| h.clone())
 }

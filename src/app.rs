@@ -33,14 +33,15 @@ pub fn run(args: &args::Args, sandbox_info: *mut u8) -> i32 {
         log_severity: if cfg!(debug_assertions) { LogSeverity::WARNING } else { LogSeverity::DISABLE },
         ..Default::default()
     };
+    // Before Chromium starts: the lists are then ready when the first page asks for them.
+    load_user_rules();
+    std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {
         // Already running: the links went to that window (on_already_running_app_relaunch).
         let notified = get_exit_code() == sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32;
         return if notified { 0 } else { 1 };
     }
     store::load_stats();
-    load_user_rules();
-    std::thread::spawn(|| shields::load_lists(&ui_dir().join("lists")));
     run_message_loop();
     store::save_stats();
     store::save_pending();

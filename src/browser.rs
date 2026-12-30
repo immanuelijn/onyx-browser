@@ -29,6 +29,8 @@ pub struct Tab {
     pub loading: bool,
     pub pinned: bool,
     pub muted: bool,
+    /// Restored from the last session and not opened yet: its page loads when the tab is first shown.
+    pub waiting: bool,
     /// Frames of this tab that are playing sound now.
     pub audible: Vec<String>,
     /// Private tabs share an in-memory session that is thrown away when the last one closes.
@@ -715,6 +717,7 @@ pub fn build_window(window: &Window) {
         s.dialog = dialog;
     });
     window.show();
+    open_with_saved_prefs();
 }
 
 /// Shows or hides the sidebar and side panel and resizes the toolbar, after a setting changed.
@@ -1600,15 +1603,21 @@ fn open_startup_tabs() {
     let session: Option<Session> = if with(|s| s.startup == "restore") { store::load("session.json") } else { None };
     match session.filter(|s| !s.tabs.is_empty()) {
         Some(session) => {
+            // Only the tab you were on and pinned tabs (mail, music) load now; the rest when you click them.
             for (url, pinned) in &session.tabs {
                 let url = if url.is_empty() { new_tab_url(false) } else { to_url(url, &engine()) };
-                open_tab(&url, false, None, false);
-                if *pinned {
-                    with(|s| s.tabs.last_mut().map(|t| t.pinned = true));
-                }
+                let Some(view) = content_view(&url, None) else { continue };
+                let site = store::site_of(&url).unwrap_or_default();
+                let mut tab = new_tab_entry(view, &url, false);
+                tab.title = store::title_of(&url).unwrap_or_else(|| if site.is_empty() { "New Tab".into() } else { site.clone() });
+                tab.favicon = store::icons(&[&site]).remove(&site).unwrap_or_default();
+                (tab.pinned, tab.waiting, tab.loading) = (*pinned, true, false);
+                with(|s| s.tabs.push(tab));
             }
             let active = with(|s| s.tabs.get(session.active).or(s.tabs.first()).map(|t| t.id));
             active.into_iter().for_each(activate);
+            let pinned: Vec<u32> = with(|s| s.tabs.iter().filter(|t| t.pinned).map(|t| t.id).collect());
+            pinned.into_iter().for_each(load_waiting);
         }
         None if with(|s| s.launch_urls.is_empty()) => new_tab(&new_tab_url(false)),
         None => {}
@@ -1718,9 +1727,10 @@ fn open_container(url: &str, proxy: Option<&str>) {
     open_tab_in(url, true, None, true, Some(context), n);
 }
 
-fn open_tab_in(url: &str, private: bool, position: Option<usize>, focus: bool, mut context: Option<RequestContext>, container: u32) {
+/// A view for a tab's page. Chromium starts the page once the view is in the window.
+fn content_view(url: &str, mut context: Option<RequestContext>) -> Option<BrowserView> {
     let mut tab_client = client::OnyxClient::new(client::Kind::Content);
-    let view = browser_view_create(
+    browser_view_create(
         Some(&mut tab_client),
         Some(&CefString::from(url)),
         // Dark background, not CEF's default white, so switching to or opening a tab doesn't flash
@@ -1729,8 +1739,33 @@ fn open_tab_in(url: &str, private: bool, position: Option<usize>, focus: bool, m
         renderer_extra_info().as_mut(),
         context.as_mut(),
         Some(&mut client::OnyxBrowserViewDelegate::new(false, false)),
-    );
-    if let Some(view) = view {
+    )
+}
+
+/// Loads a restored tab that has not been opened yet.
+fn load_waiting(id: u32) {
+    let Some((url, muted, active)) = with(|s| s.tabs.iter().find(|t| t.id == id && t.waiting).map(|t| (t.url.clone(), t.muted, s.active == id))) else { return };
+    // A fresh view: the old one was made with the Shields settings of start-up.
+    let Some(view) = content_view(&url, None) else { return };
+    let content = with(|s| {
+        if let Some(tab) = s.tabs.iter_mut().find(|t| t.id == id) {
+            (tab.view, tab.waiting, tab.loading) = (view.clone(), false, true);
+        }
+        s.content.clone()
+    });
+    if let Some(content) = content {
+        content.add_child_view(Some(&mut View::from(&view)));
+    }
+    if !active {
+        view.set_visible(0);
+    }
+    if let Some(host) = view.browser().and_then(|b| b.host()).filter(|_| muted) {
+        host.set_audio_muted(1);
+    }
+}
+
+fn open_tab_in(url: &str, private: bool, position: Option<usize>, focus: bool, context: Option<RequestContext>, container: u32) {
+    if let Some(view) = content_view(url, context) {
         add_tab_view(view, url, private, position, focus);
         if container > 0 {
             with(|s| {
@@ -1794,28 +1829,36 @@ fn set_group(id: u32, group: &str) {
     }
 }
 
-pub fn add_tab_view(view: BrowserView, url: &str, private: bool, position: Option<usize>, focus: bool) {
-    let (content, id) = with(|s| {
+fn new_tab_entry(view: BrowserView, url: &str, private: bool) -> Tab {
+    let id = with(|s| {
         s.next_id += 1;
-        let id = s.next_id;
-        let tab = Tab {
-            id,
-            view: view.clone(),
-            title: if private { "Private Tab" } else { "New Tab" }.into(),
-            url: url.into(),
-            favicon: String::new(),
-            loading: true,
-            pinned: false,
-            muted: false,
-            audible: Vec::new(),
-            private,
-            container: 0,
-            group: String::new(),
-            last_active: Instant::now(),
-        };
+        s.next_id
+    });
+    Tab {
+        id,
+        view,
+        title: if private { "Private Tab" } else { "New Tab" }.into(),
+        url: url.into(),
+        favicon: String::new(),
+        loading: true,
+        pinned: false,
+        muted: false,
+        waiting: false,
+        audible: Vec::new(),
+        private,
+        container: 0,
+        group: String::new(),
+        last_active: Instant::now(),
+    }
+}
+
+pub fn add_tab_view(view: BrowserView, url: &str, private: bool, position: Option<usize>, focus: bool) {
+    let tab = new_tab_entry(view.clone(), url, private);
+    let id = tab.id;
+    let content = with(|s| {
         let at = position.unwrap_or(s.tabs.len()).min(s.tabs.len());
         s.tabs.insert(at, tab);
-        (s.content.clone(), id)
+        s.content.clone()
     });
     if let Some(content) = content {
         content.add_child_view(Some(&mut View::from(&view)));
@@ -1849,8 +1892,9 @@ pub fn activate(id: u32) {
             frame.load_url(Some(&CefString::from(url.as_str())));
         }
     }
+    with(|s| s.active = id);
+    load_waiting(id);
     let tabs: Vec<(u32, BrowserView, bool)> = with(|s| {
-        s.active = id;
         s.tabs.iter().map(|t| (t.id, t.view.clone(), is_ui_url(&t.url) && display_url(&t.url).is_empty())).collect()
     });
     for (tab_id, view, is_ntp) in tabs {
@@ -1898,7 +1942,7 @@ pub fn remove_tab(id: u32) {
     if let Some(browser) = removed.view.browser() {
         shields::reset_page(browser.identifier());
     }
-    if let Some(content) = content {
+    if let Some(content) = content.filter(|_| !removed.waiting) {
         content.remove_child_view(Some(&mut View::from(&removed.view)));
     }
     match next {
@@ -1922,6 +1966,7 @@ pub fn remove_tab(id: u32) {
 pub fn close_all_tabs() -> bool {
     let views: Vec<BrowserView> = with(|s| {
         s.closing = true;
+        s.tabs.retain(|t| !t.waiting); // no page to wait for
         // The menu and dialog float over the window and aren't closed with it: without this
         // their pages stay open and Onyx never quits.
         s.tabs.iter().map(|t| t.view.clone()).chain(s.menu_view.clone()).chain(s.suggest_view.clone()).chain(s.dialog_view.clone()).collect()
@@ -2139,6 +2184,25 @@ fn zoom(browser: &Browser, direction: i32) {
     client::ui_task(render); // the new level is readable once CEF has applied it
 }
 
+/// Applies the preferences the toolbar sent, and keeps a copy for the next start (open_with_saved_prefs).
+fn save_prefs(json: &str) {
+    apply_prefs(json);
+    if let Ok(prefs) = serde_json::from_str::<Value>(json) {
+        store::save(PREFS_FILE, &prefs);
+    }
+}
+
+const PREFS_FILE: &str = "prefs.json";
+
+/// Opens the first tabs as soon as the window exists, with the preferences of last time, instead of
+/// waiting for the toolbar page to load and send them. A first start has no copy and does wait.
+fn open_with_saved_prefs() {
+    let Some(prefs) = store::load::<Value>(PREFS_FILE).filter(Value::is_object) else { return };
+    apply_prefs(&prefs.to_string());
+    with(|s| s.started = true);
+    open_startup_tabs();
+}
+
 /// The user's preferences, sent by the toolbar at start and whenever they change.
 fn apply_prefs(json: &str) {
     let Ok(prefs) = serde_json::from_str::<Value>(json) else { return };
@@ -2255,7 +2319,11 @@ fn find_all(text: &str) {
                 Some(json!({ "title": format!("{} — {n} {}", t.title, if *n == 1 { "match" } else { "matches" }), "url": near, "cmd": format!("find-in-tab {tab} {text}") }))
             }).collect()
         });
-        let hint = if items.is_empty() { format!("No open tab has “{text}”. Try other words") } else { format!("Tabs with “{text}”") };
+        let mut hint = if items.is_empty() { format!("No loaded tab has “{text}”. Try other words") } else { format!("Tabs with “{text}”") };
+        let unread = with(|s| s.tabs.iter().filter(|t| t.waiting && t.url.starts_with("http") || is_asleep(&t.url)).count());
+        if unread > 0 {
+            hint.push_str(&format!(" ({unread} not searched: not loaded yet)"));
+        }
         show_dialog(560, 460, &format!("onyxDialog.pick({})", json!({ "hint": hint, "items": items, "free": "find-all " })));
     });
 }
@@ -2548,13 +2616,20 @@ pub fn command(line: &str, source: Option<Browser>) {
     let window = with(|s| s.window.clone());
     match name {
         "ready" => {
-            apply_prefs(arg);
+            save_prefs(arg);
             if !with(|s| std::mem::replace(&mut s.started, true)) {
                 open_startup_tabs();
-                offer_migration(false);
             }
+            static FIRST_READY: std::sync::Once = std::sync::Once::new();
+            FIRST_READY.call_once(|| {
+                // A new tab puts the cursor in the address bar, which exists only now.
+                if with(|s| s.tabs.iter().any(|t| t.id == s.active && is_ui_url(&t.url) && display_url(&t.url).is_empty())) {
+                    focus_address_bar();
+                }
+                offer_migration(false);
+            });
         }
-        "prefs" => apply_prefs(arg),
+        "prefs" => save_prefs(arg),
         // With a link ("new-instance https://…"), the new instance opens it. Web links only: it becomes a program argument.
         "new-instance" => toast(&match crate::app::open_instance(Some(arg).filter(|a| a.starts_with("https://") || a.starts_with("http://"))) {
             Ok(()) if crate::app::proxy_list().is_empty() => "New instance: own logins and cookies, same IP address (add proxies in Settings → Instances)".into(),
