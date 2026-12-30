@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 **Faster**
 - **Restored tabs load when you click them.** Only the tab you were on and pinned tabs load at start. With 20 saved tabs, Onyx is ready about three times sooner and uses about 70% less memory.
