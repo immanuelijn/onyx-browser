@@ -1,0 +1,22 @@
+# Onyx's ad blocker and address handling for the Android app, and the tool that turns the block
+# lists into Safari content rules for the iPhone app.
+[package]
+name = "onyx-mobile-core"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "onyxcore"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "content-blocking"] }
+jni = "0.21"
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true

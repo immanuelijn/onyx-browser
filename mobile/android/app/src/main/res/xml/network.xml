@@ -1,0 +1,4 @@
+<!-- A browser has to be able to open http:// sites; Onyx asks first (see Browser.decide). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

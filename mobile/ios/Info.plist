@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Apple's rules for a default browser: handle http and https. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>Web address</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>http</string>
+				<string>https</string>
+			</array>
+		</dict>
+	</array>
+	<!-- http:// sites may open in pages (Onyx asks first); Onyx itself has no such exception. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<!-- Downloads show up in the Files app. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- Only the encryption built into iOS (https). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- Asked only when a website wants one of these. No other personal data, as Apple requires of browsers. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Websites you allow can use the camera, for example for a video call or to take a photo you upload.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Websites you allow can use the microphone, for example for a video call.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Websites you allow can see where you are, for example to show places nearby on a map.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Lets you save pictures from websites to your photo library.</string>
+</dict>
+</plist>

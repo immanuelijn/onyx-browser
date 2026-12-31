@@ -2,6 +2,8 @@
 //! optional side panel and one page view per tab below; menus float above everything.
 //! All functions run on the UI thread.
 
+pub use crate::links::{encode, search_name, search_url};
+use crate::links::typed_url;
 use crate::{app, client, google, menus, migrate, passwords, renderer, shields, store};
 use cef::*;
 use serde::{Deserialize, Serialize};
@@ -265,42 +267,6 @@ pub fn display_url(url: &str) -> String {
         // A crashed or sleeping tab still shows the address of the page it stands in for.
         "stopped.html" => String::from_utf8_lossy(&percent_decode(hash.split('&').next().unwrap_or_default())).into_owned(),
         _ => String::new(),
-    }
-}
-
-/// Percent-encodes everything except letters, digits, `-._~` and `keep`.
-pub fn encode(text: &str, keep: &str) -> String {
-    text.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || keep.as_bytes().contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
-/// Search engines Onyx offers. None of them is Google.
-pub fn search_url(engine: &str, query: &str) -> String {
-    let q = encode(query, "");
-    match engine {
-        "brave" => format!("https://search.brave.com/search?q={q}"),
-        "startpage" => format!("https://www.startpage.com/do/search?q={q}"),
-        "mojeek" => format!("https://www.mojeek.com/search?q={q}"),
-        "ecosia" => format!("https://www.ecosia.org/search?q={q}"),
-        // kae=d: DuckDuckGo's dark theme, to match Onyx.
-        _ => format!("https://duckduckgo.com/?q={q}&kae=d"),
-    }
-}
-
-pub fn search_name(engine: &str) -> &'static str {
-    match engine {
-        "brave" => "Brave Search",
-        "startpage" => "Startpage",
-        "mojeek" => "Mojeek",
-        "ecosia" => "Ecosia",
-        _ => "DuckDuckGo",
     }
 }
 
@@ -578,28 +544,7 @@ pub fn to_url(input: &str, engine: &str) -> String {
             _ => new_tab_url(false),
         };
     }
-    let has_scheme = ["http://", "https://", "file://", "about:", "view-source:"]
-        .iter()
-        .any(|s| text.to_ascii_lowercase().starts_with(s));
-    if has_scheme {
-        return text.to_string();
-    }
-    let host = text.split(['/', '?', '#']).next().unwrap_or_default();
-    let (host_name, port) = host.split_once(':').unwrap_or((host, "0"));
-    let local = host_name == "localhost" || host_name.parse::<std::net::Ipv4Addr>().is_ok();
-    if !text.contains(char::is_whitespace) && port.parse::<u16>().is_ok() && (local || is_domain(host_name)) {
-        return format!("{}://{text}", if local { "http" } else { "https" });
-    }
-    search_url(engine, text)
-}
-
-/// "example.com", "sub.example.co.uk": labels of letters, digits and hyphens, ending in a
-/// top-level domain of letters. So "3.5", "e.g.", "a@b.com" and "what...why" are searches.
-fn is_domain(host: &str) -> bool {
-    let labels: Vec<&str> = host.split('.').collect();
-    labels.len() >= 2
-        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
-        && labels.last().is_some_and(|tld| tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic))
+    typed_url(text, engine)
 }
 
 fn engine() -> String {

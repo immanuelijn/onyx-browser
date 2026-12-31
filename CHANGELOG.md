@@ -1,5 +1,11 @@
 # Changelog
 
+## Phones 1.0.0
+
+- **Onyx for Android**: a separate app with tabs, private tabs, bookmarks, history, downloads and Shields.
+- **Onyx for iPhone and iPad**: ready to be built and submitted to the App Store ([steps](mobile/STORES.md)).
+- **[Privacy policy](PRIVACY.md)** for all versions.
+
 ## 1.2.1
 
 **Faster**

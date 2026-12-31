@@ -14,6 +14,8 @@ use std::{
     sync::{Mutex, OnceLock, RwLock, atomic::{AtomicU64, Ordering}},
 };
 
+pub use crate::links::*;
+
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 
 /// Settings the network and renderer threads need. Set from the user's preferences.
@@ -120,13 +122,6 @@ pub fn config() -> Config {
     CONFIG.read().map(|c| c.clone()).unwrap_or_else(|e| e.into_inner().clone())
 }
 
-/// Host of an http(s) URL, lowercased.
-pub fn host_of(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
-    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?.split(':').next()?;
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
-}
-
 /// Shields are on for this page unless the user turned them off for its site.
 pub fn enabled_for(page_url: &str) -> bool {
     let Some(host) = host_of(page_url) else { return true };
@@ -180,39 +175,6 @@ pub fn reset_page(browser_id: i32) {
     if let Ok(mut map) = PAGE_BLOCKED.lock() {
         map.get_or_insert_with(HashMap::new).remove(&browser_id);
     }
-}
-
-// ---------- Link cleaning ----------
-
-/// Parameters that only exist to track who clicked a link.
-const TRACKING_PARAMS: &[&str] = &[
-    "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "mc_eid", "igshid", "yclid",
-    "twclid", "ttclid", "_hsenc", "_hsmi", "mkt_tok", "oly_enc_id", "oly_anon_id", "vero_id", "rb_clickid",
-    "s_cid", "_openstat", "__s", "wickedid", "srsltid",
-];
-
-/// The URL without tracking parameters, or None if it has none.
-pub fn strip_tracking(url: &str) -> Option<String> {
-    let q = url.find('?')?;
-    if url[..q].contains('#') {
-        return None; // the "?" is inside the fragment
-    }
-    let end = url[q..].find('#').map_or(url.len(), |i| q + i);
-    let tracks = |param: &str| {
-        let name = param.split('=').next().unwrap_or_default();
-        name.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("utm_")) || TRACKING_PARAMS.iter().any(|t| t.eq_ignore_ascii_case(name))
-    };
-    let params = || url[q + 1..end].split('&');
-    if !params().any(tracks) {
-        return None;
-    }
-    let mut clean = url[..q].to_string();
-    for (i, param) in params().filter(|p| !tracks(p)).enumerate() {
-        clean.push(if i == 0 { '?' } else { '&' });
-        clean.push_str(param);
-    }
-    clean.push_str(&url[end..]);
-    Some(clean)
 }
 
 /// Loads the bundled filter lists. Runs once at startup on a background thread;
@@ -464,82 +426,6 @@ const start = () => {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();
 "#;
-
-// ---------- Fake-site (lookalike) detection ----------
-
-/// Sites people often get phished on.
-pub const PROTECTED: &[&str] = &[
-    "chatgpt.com", "openai.com", "claude.ai", "anthropic.com", "google.com", "youtube.com",
-    "gmail.com", "microsoft.com", "outlook.com", "office.com", "live.com", "apple.com",
-    "icloud.com", "amazon.com", "paypal.com", "discord.com", "steampowered.com",
-    "steamcommunity.com", "epicgames.com", "roblox.com", "minecraft.net", "github.com",
-    "netflix.com", "spotify.com", "facebook.com", "instagram.com", "whatsapp.com",
-    "twitter.com", "x.com", "reddit.com", "twitch.tv", "tiktok.com", "linkedin.com",
-    "ebay.com", "coinbase.com", "binance.com", "proton.me", "duckduckgo.com",
-    "wikipedia.org", "dropbox.com", "telegram.org", "snapchat.com", "yahoo.com",
-];
-
-// shortcut: tiny public-suffix list, misses rarer two-part endings; swap in the full
-// Public Suffix List if users see wrong warnings on such domains.
-const TWO_PART_SUFFIXES: &[&str] = &[
-    "co.uk", "org.uk", "com.au", "co.jp", "com.br", "co.nz", "co.in", "com.mx", "com.tr",
-];
-
-pub fn registrable_domain(host: &str) -> String {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let parts: Vec<&str> = host.split('.').collect();
-    let last_two = parts[parts.len().saturating_sub(2)..].join(".");
-    let n = if TWO_PART_SUFFIXES.contains(&last_two.as_str()) { 3 } else { 2 };
-    parts[parts.len().saturating_sub(n)..].join(".")
-}
-
-/// Edit distance where swapping two neighbouring letters also counts as one edit.
-fn edit_distance(a: &[u8], b: &[u8]) -> usize {
-    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in d.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for j in 0..=b.len() {
-        d[0][j] = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
-            }
-        }
-    }
-    d[a.len()][b.len()]
-}
-
-/// Returns the real site this host imitates, or None. Look-alike letters from other
-/// alphabets arrive as punycode (xn--) and are left to Chromium's IDN spoof checks.
-pub fn find_lookalike(host: &str) -> Option<&'static str> {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let is_ip = host.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if !host.contains('.') || is_ip || host.starts_with('[') {
-        return None;
-    }
-    let domain = registrable_domain(&host);
-    if PROTECTED.contains(&domain.as_str()) {
-        return None;
-    }
-    let label = domain.split('.').next().unwrap_or_default();
-    let prefix = format!(".{}", &host[..host.len() - domain.len()]);
-    PROTECTED.iter().copied().find(|target| {
-        if prefix.contains(&format!(".{target}.")) {
-            return true; // "chatgpt.com.login-help.xyz"
-        }
-        let real = target.split('.').next().unwrap_or_default();
-        // Short names (x, live) give too many false alarms with one-letter differences.
-        real.len() >= 5
-            && label.len().abs_diff(real.len()) <= 1
-            && label != real
-            && edit_distance(label.as_bytes(), real.as_bytes()) == 1
-    })
-}
 
 #[cfg(test)]
 mod tests {

@@ -11,6 +11,7 @@ mod passwords;
 mod activity;
 mod proxy_relay;
 mod renderer;
+pub mod links;
 pub mod shields;
 mod store;
 #[cfg(target_os = "macos")]

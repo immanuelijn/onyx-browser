@@ -1,0 +1,61 @@
+# Builds the iPhone and iPad app, runs its tests and takes the App Store screenshots.
+name: iPhone and iPad
+
+on:
+  push:
+    paths: ["mobile/ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile/ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for the App Store (unsigned)
+        run: |
+          xcodebuild -version
+          xcodebuild -project Onyx.xcodeproj -scheme Onyx -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+          plutil -p build/Build/Products/Release-iphoneos/Onyx.app/Info.plist
+
+      - name: Test on an iPhone and an iPad, and take screenshots
+        run: |
+          mkdir -p shots
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last')
+          # The sizes App Store Connect asks for: 6.9" iPhone and 13" iPad.
+          for kind in 'iPhone.*Pro Max' 'iPad Pro 13'; do
+            device=$(jq -r --arg kind "$kind" '[.supportedDeviceTypes[] | select(.name | test($kind))] | last | .identifier' <<< "$runtime")
+            id=$(xcrun simctl create "Onyx $kind" "$device" "$(jq -r .identifier <<< "$runtime")")
+            xcrun simctl bootstatus "$id" -b
+            xcodebuild -project Onyx.xcodeproj -scheme Onyx -destination "id=$id" -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
+            xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Onyx.app
+            name=${kind%% *}; name=${name%%.*}
+            xcrun simctl launch "$id" io.github.immanuelijn.onyx
+            sleep 10
+            xcrun simctl io "$id" screenshot "shots/$name-1-start.png"
+            # Pages Onyx may show in a store listing: its own.
+            xcrun simctl terminate "$id" io.github.immanuelijn.onyx
+            xcrun simctl launch "$id" io.github.immanuelijn.onyx -open https://github.com/immanuelijn/onyx-browser
+            sleep 40
+            xcrun simctl io "$id" screenshot "shots/$name-2-page.png"
+            xcrun simctl terminate "$id" io.github.immanuelijn.onyx
+            xcrun simctl launch "$id" io.github.immanuelijn.onyx -open https://paypa1.com
+            sleep 10
+            xcrun simctl io "$id" screenshot "shots/$name-3-warning.png"
+            xcrun simctl shutdown "$id"
+          done
+          sips -g pixelWidth -g pixelHeight shots/*.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onyx-ios-screenshots
+          path: mobile/ios/shots

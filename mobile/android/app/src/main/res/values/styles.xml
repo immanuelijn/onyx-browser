@@ -1,0 +1,7 @@
+<resources>
+    <style name="Onyx" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#0a84ff</item>
+        <item name="android:isLightTheme">false</item>
+    </style>
+</resources>

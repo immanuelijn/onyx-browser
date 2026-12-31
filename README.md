@@ -109,6 +109,16 @@ Saved passwords go in your desktop's keyring through the Secret Service (GNOME K
 
 Updates aren't automatic on Linux yet: the new tab page shows an Update button when there's a new version.
 
+### Android
+
+For Android 10 or newer. The APK isn't published yet; until then, [build it yourself](mobile/STORES.md#building). Open the APK on your phone. Android asks once whether your browser may install apps: allow it, then tap **Install**.
+
+The phone app is smaller than desktop Onyx. It has tabs, private tabs, bookmarks, history, downloads, find in page and Shields (ads, trackers, cookie notices, fake-site warnings, secure connections first, clean links). It shows pages with Android's own WebView, so keep **Android System WebView** up to date. It doesn't have the YouTube ad blocker, saved passwords, extensions, proxies or fingerprint protection, and it doesn't update itself: come back here for new versions.
+
+### iPhone and iPad
+
+The app is in [mobile/ios](mobile/ios), made for the App Store. It isn't there yet: [mobile/STORES.md](mobile/STORES.md) has the steps. Apple only allows browsers built on WebKit in its store, so it's a separate app from desktop Onyx.
+
 ## What Onyx does
 
 ### Privacy and Shields
@@ -262,5 +272,7 @@ AI-written code can contain mistakes like any other code. Onyx is open source so
 ## License
 
 Onyx is **open source** under the [GNU General Public License v3.0 or later](LICENSE). You may use, study, change and share it, including your own builds, as long as what you share stays under the GPL with its source code available. Improvements are welcome as pull requests.
+
+What Onyx does and doesn't do with data: [PRIVACY.md](PRIVACY.md). Licences in the phone apps: [mobile/LICENCES.md](mobile/LICENCES.md).
 
 The bundled filter lists (EasyList, EasyPrivacy, uBlock Origin) are GPLv3 and Brave's adblock resources are MPL-2.0; they keep their own licenses, as do CEF and Chromium (BSD-style, listed in CREDITS.html next to Onyx.exe) and the Rust libraries Onyx uses (mostly MIT or Apache-2.0, listed in Cargo.lock).
